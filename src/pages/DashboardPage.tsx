@@ -1,0 +1,306 @@
+import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Users, Clock, Calendar, DollarSign, TrendingUp,
+  ArrowRight, CheckCircle2, AlertCircle, Timer, Zap
+} from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
+import mockDb from '@/lib/mockData';
+import { formatCurrency, formatTime, monthName } from '@/lib/utils';
+import { subscribe } from '@/lib/mockData';
+
+export default function DashboardPage() {
+  const { session } = useAuth();
+  const [, forceUpdate] = useState(0);
+
+  useEffect(() => {
+    return subscribe(() => forceUpdate(n => n + 1));
+  }, []);
+
+  if (!session) return null;
+  const { profile } = session;
+  const isAdmin = profile.role === 'admin';
+
+  const profiles = mockDb.getProfiles();
+  const todayAtt = mockDb.getTodayAttendance(profile.id);
+  const statusList = mockDb.getEmployeeStatusToday();
+  const now = new Date();
+  const month = now.getMonth() + 1;
+  const year = now.getFullYear();
+
+  if (isAdmin) {
+    // Admin Dashboard
+    const presentToday = statusList.filter(s => s.status_color === 'green').length;
+    const onLeave = statusList.filter(s => s.status_color === 'yellow').length;
+    const absent = statusList.filter(s => s.status_color === 'red').length;
+    const pendingLeaves = mockDb.getTimeOffRequests().filter(r => r.status === 'pending').length;
+    const totalPayroll = mockDb.getPayrollRecords().filter(r => r.month === month && r.year === year)
+      .reduce((sum, r) => sum + r.net_pay, 0);
+
+    return (
+      <div className="space-y-6 animate-fade-in">
+        {/* Header */}
+        <div>
+          <h1 className="text-2xl font-display font-bold text-primary-c">
+            Good {getGreeting()}, {profile.full_name.split(' ')[0]} 👋
+          </h1>
+          <p className="text-secondary-c text-sm mt-1">
+            {now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+          </p>
+        </div>
+
+        {/* Stat Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <StatCard icon={<Users className="w-5 h-5" />} color="brand" label="Total Employees" value={profiles.length} />
+          <StatCard icon={<CheckCircle2 className="w-5 h-5" />} color="success" label="Present Today" value={presentToday} sub={`${absent} absent`} />
+          <StatCard icon={<Calendar className="w-5 h-5" />} color="warning" label="Pending Leaves" value={pendingLeaves} />
+          <StatCard icon={<DollarSign className="w-5 h-5" />} color="brand" label="Payroll This Month" value={totalPayroll > 0 ? formatCurrency(totalPayroll) : '—'} />
+        </div>
+
+        {/* Two-column layout */}
+        <div className="grid lg:grid-cols-2 gap-6">
+          {/* Today's Attendance */}
+          <div className="card p-5">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-base font-semibold text-primary-c">Today's Status</h2>
+              <Link to="/attendance" className="text-xs text-brand-400 hover:text-brand-300 flex items-center gap-1">
+                View all <ArrowRight className="w-3 h-3" />
+              </Link>
+            </div>
+            <div className="space-y-2">
+              {profiles.slice(0, 5).map(emp => {
+                const s = statusList.find(x => x.profile_id === emp.id);
+                return (
+                  <div key={emp.id} className="flex items-center gap-3 py-2">
+                    <img src={emp.avatar_url ?? ''} alt={emp.full_name} className="w-8 h-8 rounded-full" />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-primary-c truncate">{emp.full_name}</p>
+                      <p className="text-xs text-muted-c">{emp.job_title}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div className={`status-dot ${s?.status_color === 'green' ? 'status-dot-green' : s?.status_color === 'yellow' ? 'status-dot-yellow' : 'status-dot-red'}`} />
+                      <span className="text-xs text-muted-c">
+                        {s?.check_in ? formatTime(s.check_in) : s?.status_color === 'yellow' ? 'On leave' : 'Absent'}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Pending Leave Requests */}
+          <div className="card p-5">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-base font-semibold text-primary-c">Pending Leave Requests</h2>
+              <Link to="/time-off" className="text-xs text-brand-400 hover:text-brand-300 flex items-center gap-1">
+                Review <ArrowRight className="w-3 h-3" />
+              </Link>
+            </div>
+            {mockDb.getTimeOffRequests().filter(r => r.status === 'pending').length === 0 ? (
+              <div className="py-8 text-center">
+                <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto mb-2" />
+                <p className="text-sm text-muted-c">All caught up!</p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {mockDb.getTimeOffRequests().filter(r => r.status === 'pending').slice(0, 5).map(req => {
+                  const emp = profiles.find(p => p.id === req.profile_id);
+                  return (
+                    <div key={req.id} className="flex items-center gap-3 py-2">
+                      <img src={emp?.avatar_url ?? ''} alt={emp?.full_name} className="w-8 h-8 rounded-full" />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-primary-c">{emp?.full_name}</p>
+                        <p className="text-xs text-muted-c capitalize">{req.time_off_type} · {req.days_requested}d</p>
+                      </div>
+                      <span className="badge badge-warning">Pending</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Quick Links */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {[
+            { to: '/employees', icon: <Users className="w-5 h-5" />, label: 'Manage Employees', color: 'text-brand-400' },
+            { to: '/attendance', icon: <Clock className="w-5 h-5" />, label: 'View Attendance', color: 'text-emerald-400' },
+            { to: '/time-off', icon: <Calendar className="w-5 h-5" />, label: 'Review Leaves', color: 'text-amber-400' },
+            { to: '/payroll', icon: <DollarSign className="w-5 h-5" />, label: 'Run Payroll', color: 'text-purple-400' },
+          ].map(item => (
+            <Link key={item.to} to={item.to} className="card-hover p-4 flex flex-col gap-2">
+              <div className={item.color}>{item.icon}</div>
+              <span className="text-sm font-medium text-primary-c">{item.label}</span>
+            </Link>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // Employee Dashboard
+  const balances = mockDb.getTimeOffBalances(profile.id);
+  const myPay = mockDb.getMyPay(profile.id);
+  const myRequests = mockDb.getTimeOffRequests(profile.id);
+  const monthAtt = mockDb.getAttendance(profile.id, year, month);
+  const presentDays = monthAtt.filter(a => a.status === 'present').length;
+  const totalWorkDays = getWorkDaysInMonth(year, month);
+
+  return (
+    <div className="space-y-6 animate-fade-in">
+      {/* Header */}
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-display font-bold text-primary-c">
+            Good {getGreeting()}, {profile.full_name.split(' ')[0]} 👋
+          </h1>
+          <p className="text-secondary-c text-sm mt-1">
+            {now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}
+          </p>
+        </div>
+        {/* Check-in status */}
+        <div className={`card p-3 flex items-center gap-2 flex-shrink-0 ${todayAtt?.check_in ? 'border-emerald-500/30' : 'border-red-500/20'}`}>
+          {todayAtt?.check_in ? (
+            <><div className="status-dot-green" /><span className="text-sm text-emerald-400 font-medium">Checked In</span></>
+          ) : (
+            <><div className="status-dot-red" /><span className="text-sm text-red-400 font-medium">Not Checked In</span></>
+          )}
+        </div>
+      </div>
+
+      {/* Stats */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard icon={<CheckCircle2 className="w-5 h-5" />} color="success" label={`Attendance (${monthName(month)})`} value={`${presentDays}/${totalWorkDays}`} sub="working days" />
+        <StatCard icon={<Timer className="w-5 h-5" />} color="brand" label="Check-in Time" value={todayAtt?.check_in ? formatTime(todayAtt.check_in) : '—'} />
+        <StatCard icon={<Calendar className="w-5 h-5" />} color="warning" label="PTO Remaining" value={`${getRemaining(balances, 'paid')}d`} sub="paid time off" />
+        <StatCard icon={<DollarSign className="w-5 h-5" />} color="brand" label="Net Pay" value={myPay ? formatCurrency(myPay.net_pay) : '—'} sub={myPay?.wage_type} />
+      </div>
+
+      <div className="grid lg:grid-cols-2 gap-6">
+        {/* My Leave Balances */}
+        <div className="card p-5">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-base font-semibold text-primary-c">Leave Balances</h2>
+            <Link to="/time-off" className="text-xs text-brand-400 hover:text-brand-300 flex items-center gap-1">
+              Request <ArrowRight className="w-3 h-3" />
+            </Link>
+          </div>
+          <div className="space-y-3">
+            {balances.map(bal => {
+              const remaining = bal.allocated_days - bal.used_days;
+              const pct = bal.allocated_days > 0 ? (bal.used_days / bal.allocated_days) * 100 : 0;
+              const colors = { paid: 'bg-brand-500', sick: 'bg-amber-500', unpaid: 'bg-surface-400' };
+              return (
+                <div key={bal.id}>
+                  <div className="flex justify-between text-sm mb-1">
+                    <span className="capitalize font-medium text-primary-c">{bal.time_off_type} Leave</span>
+                    <span className="text-secondary-c">{remaining}/{bal.allocated_days} days left</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-surface-600">
+                    <div
+                      className={`h-full rounded-full ${colors[bal.time_off_type]} transition-all`}
+                      style={{ width: `${Math.min(pct, 100)}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* My Recent Requests */}
+        <div className="card p-5">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-base font-semibold text-primary-c">My Leave Requests</h2>
+            <Link to="/time-off" className="text-xs text-brand-400 hover:text-brand-300 flex items-center gap-1">
+              New request <ArrowRight className="w-3 h-3" />
+            </Link>
+          </div>
+          {myRequests.length === 0 ? (
+            <div className="py-6 text-center">
+              <Calendar className="w-8 h-8 text-muted-c mx-auto mb-2" />
+              <p className="text-sm text-muted-c">No leave requests yet</p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {myRequests.slice(0, 4).map(r => (
+                <div key={r.id} className="flex items-center gap-3">
+                  <div className={`w-1 h-8 rounded-full ${r.status === 'approved' ? 'bg-emerald-500' : r.status === 'rejected' ? 'bg-red-500' : 'bg-amber-500'}`} />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm text-primary-c capitalize">{r.time_off_type} Leave · {r.days_requested}d</p>
+                    <p className="text-xs text-muted-c">{r.start_date} – {r.end_date}</p>
+                  </div>
+                  <span className={`badge ${r.status === 'approved' ? 'badge-success' : r.status === 'rejected' ? 'badge-danger' : 'badge-warning'} capitalize`}>
+                    {r.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Quick Actions */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        {[
+          { to: '/attendance', icon: <Clock className="w-5 h-5" />, label: 'Check In / Out', color: 'text-emerald-400' },
+          { to: '/time-off', icon: <Calendar className="w-5 h-5" />, label: 'Request Leave', color: 'text-amber-400' },
+          { to: '/payroll', icon: <Zap className="w-5 h-5" />, label: 'View Payslips', color: 'text-brand-400' },
+        ].map(item => (
+          <Link key={item.to} to={item.to} className="card-hover p-4 flex flex-col gap-2">
+            <div className={item.color}>{item.icon}</div>
+            <span className="text-sm font-medium text-primary-c">{item.label}</span>
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function StatCard({ icon, color, label, value, sub }: {
+  icon: React.ReactNode; color: string; label: string; value: string | number; sub?: string;
+}) {
+  const colors: Record<string, string> = {
+    brand: 'text-brand-400 bg-brand-500/10',
+    success: 'text-emerald-400 bg-emerald-500/10',
+    warning: 'text-amber-400 bg-amber-500/10',
+    danger:  'text-red-400 bg-red-500/10',
+  };
+  return (
+    <div className="stat-card">
+      <div className={`w-9 h-9 rounded-xl flex items-center justify-center mb-3 ${colors[color]}`}>
+        {icon}
+      </div>
+      <div className="text-xl font-display font-bold text-primary-c">{value}</div>
+      <div className="text-xs text-muted-c mt-0.5">{label}</div>
+      {sub && <div className="text-xs text-muted-c capitalize">{sub}</div>}
+    </div>
+  );
+}
+
+function getGreeting() {
+  const h = new Date().getHours();
+  if (h < 12) return 'morning';
+  if (h < 17) return 'afternoon';
+  return 'evening';
+}
+
+function getRemaining(balances: ReturnType<typeof mockDb.getTimeOffBalances>, type: string) {
+  const b = balances.find(b => b.time_off_type === type);
+  return b ? b.allocated_days - b.used_days : 0;
+}
+
+function getWorkDaysInMonth(year: number, month: number) {
+  const days = new Date(year, month, 0).getDate();
+  let count = 0;
+  for (let d = 1; d <= days; d++) {
+    const day = new Date(year, month - 1, d).getDay();
+    if (day !== 0 && day !== 6) count++;
+  }
+  return count;
+}
+
+// Re-export StatCard for other pages
+export { StatCard };
