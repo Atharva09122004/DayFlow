@@ -1,47 +1,52 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, User, Lock, DollarSign, Plus, Trash2,
   Save, Edit3, Camera, FileText, Download, Building2
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import mockDb from '@/lib/mockData';
-import { subscribe } from '@/lib/mockData';
-import { formatDate, formatCurrency, computeNetPayLocal, dicebearAvatar } from '@/lib/utils';
+import { getProfile, updateProfile, getSalaryStructure, saveSalaryStructure, getMyPay, getPayrollRecords, getDocuments } from '@/lib/db';
+import { computeNetPayLocal } from '@/lib/db';
+import { formatDate, formatCurrency, dicebearAvatar } from '@/lib/utils';
 import { showToast } from '@/components/ui/Toast';
-import Modal from '@/components/ui/Modal';
-import type { SalaryComponent, SalaryStructure } from '@/types/database';
+import type { SalaryComponent, SalaryStructure, Profile, MyPay, PayrollRecord, Document } from '@/types/database';
 
-// ---- TABS ----
 type Tab = 'personal' | 'private' | 'salary';
 
-// ---- Salary Component Builder ----
 function SalaryBuilder({ profileId, onSaved }: { profileId: string; onSaved: () => void }) {
-  const existing = mockDb.getSalaryStructure(profileId);
-  const [wage, setWage] = useState(existing?.wage_amount ?? 80000);
-  const [wageType, setWageType] = useState<'monthly' | 'yearly'>(existing?.wage_type ?? 'monthly');
-  const [effectiveFrom, setEffectiveFrom] = useState(existing?.effective_from ?? new Date().toISOString().split('T')[0]);
-  const [components, setComponents] = useState<SalaryComponent[]>(
-    existing?.components ?? [
-      { name: 'Base', category: 'earning', type: 'percent', value: 40, of: 'wage' },
-      { name: 'HRA', category: 'earning', type: 'percent', value: 20, of: 'wage' },
-      { name: 'Special Allowance', category: 'earning', type: 'percent', value: 30, of: 'wage' },
-      { name: 'PF', category: 'deduction', type: 'percent', value: 12, of: 'base' },
-      { name: 'Professional Tax', category: 'deduction', type: 'fixed', value: 200, of: 'wage' },
-    ]
-  );
+  const [existing, setExisting] = useState<SalaryStructure | null>(null);
+  const [wage, setWage] = useState(80000);
+  const [wageType, setWageType] = useState<'monthly' | 'yearly'>('monthly');
+  const [effectiveFrom, setEffectiveFrom] = useState(new Date().toISOString().split('T')[0]);
+  const [components, setComponents] = useState<SalaryComponent[]>([
+    { name: 'Base', category: 'earning', type: 'percent', value: 40, of: 'wage' },
+    { name: 'HRA', category: 'earning', type: 'percent', value: 20, of: 'wage' },
+    { name: 'Special Allowance', category: 'earning', type: 'percent', value: 30, of: 'wage' },
+    { name: 'PF', category: 'deduction', type: 'percent', value: 12, of: 'base' },
+    { name: 'Professional Tax', category: 'deduction', type: 'fixed', value: 200, of: 'wage' },
+  ]);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    getSalaryStructure(profileId).then(s => {
+      if (s) {
+        setExisting(s);
+        setWage(s.wage_amount);
+        setWageType(s.wage_type);
+        setEffectiveFrom(s.effective_from);
+        setComponents(s.components as SalaryComponent[]);
+      }
+    });
+  }, [profileId]);
 
   const netPay = computeNetPayLocal(wage, components);
 
   function addComponent() {
     setComponents(cs => [...cs, { name: '', category: 'earning', type: 'percent', value: 0, of: 'wage' }]);
   }
-
   function removeComponent(i: number) {
     setComponents(cs => cs.filter((_, idx) => idx !== i));
   }
-
   function updateComponent(i: number, field: string, value: string | number) {
     setComponents(cs => cs.map((c, idx) => idx === i ? { ...c, [field]: value } : c));
   }
@@ -49,17 +54,16 @@ function SalaryBuilder({ profileId, onSaved }: { profileId: string; onSaved: () 
   async function handleSave() {
     setSaving(true);
     try {
-      mockDb.createSalaryStructure({ profile_id: profileId, wage_amount: wage, wage_type: wageType, components, effective_from: effectiveFrom });
+      await saveSalaryStructure({ profile_id: profileId, wage_amount: wage, wage_type: wageType, components, effective_from: effectiveFrom });
       showToast('Salary structure saved!', 'success');
       onSaved();
-    } finally {
-      setSaving(false);
-    }
+    } catch (err: any) {
+      showToast(err.message ?? 'Failed to save', 'error');
+    } finally { setSaving(false); }
   }
 
   return (
     <div className="space-y-5">
-      {/* Net Pay Preview */}
       <div className="bg-gradient-brand rounded-2xl p-4 flex items-center justify-between shadow-glow">
         <div>
           <p className="text-white/70 text-sm">Net Pay Preview</p>
@@ -71,7 +75,6 @@ function SalaryBuilder({ profileId, onSaved }: { profileId: string; onSaved: () 
         </div>
       </div>
 
-      {/* Wage Config */}
       <div className="grid grid-cols-3 gap-3">
         <div className="col-span-2">
           <label className="label">Wage Amount</label>
@@ -90,13 +93,10 @@ function SalaryBuilder({ profileId, onSaved }: { profileId: string; onSaved: () 
         </div>
       </div>
 
-      {/* Components Table */}
       <div>
         <div className="flex items-center justify-between mb-2">
           <h4 className="text-sm font-medium text-secondary-c">Components</h4>
-          <button onClick={addComponent} className="btn-ghost btn-sm text-xs gap-1">
-            <Plus className="w-3 h-3" /> Add Row
-          </button>
+          <button onClick={addComponent} className="btn-ghost btn-sm text-xs gap-1"><Plus className="w-3 h-3" /> Add Row</button>
         </div>
         <div className="space-y-2">
           <div className="grid grid-cols-12 gap-1 text-[11px] text-muted-c uppercase px-1 mb-1">
@@ -109,9 +109,7 @@ function SalaryBuilder({ profileId, onSaved }: { profileId: string; onSaved: () 
           </div>
           {components.map((comp, i) => (
             <div key={i} className="grid grid-cols-12 gap-1 items-center">
-              <div className="col-span-3">
-                <input value={comp.name} onChange={e => updateComponent(i, 'name', e.target.value)} className="input text-xs py-1.5 px-2" placeholder="Name" />
-              </div>
+              <div className="col-span-3"><input value={comp.name} onChange={e => updateComponent(i, 'name', e.target.value)} className="input text-xs py-1.5 px-2" placeholder="Name" /></div>
               <div className="col-span-2">
                 <select value={comp.category} onChange={e => updateComponent(i, 'category', e.target.value)} className="input text-xs py-1.5 px-2">
                   <option value="earning">Earning</option>
@@ -124,9 +122,7 @@ function SalaryBuilder({ profileId, onSaved }: { profileId: string; onSaved: () 
                   <option value="fixed">Fixed</option>
                 </select>
               </div>
-              <div className="col-span-2">
-                <input type="number" value={comp.value} onChange={e => updateComponent(i, 'value', Number(e.target.value))} className="input text-xs py-1.5 px-2" min={0} />
-              </div>
+              <div className="col-span-2"><input type="number" value={comp.value} onChange={e => updateComponent(i, 'value', Number(e.target.value))} className="input text-xs py-1.5 px-2" min={0} /></div>
               <div className="col-span-2">
                 <select value={comp.of} onChange={e => updateComponent(i, 'of', e.target.value)} className="input text-xs py-1.5 px-2" disabled={comp.type === 'fixed'}>
                   <option value="wage">Wage</option>
@@ -134,21 +130,18 @@ function SalaryBuilder({ profileId, onSaved }: { profileId: string; onSaved: () 
                 </select>
               </div>
               <div className="col-span-1 flex justify-end">
-                <button onClick={() => removeComponent(i)} className="text-muted-c hover:text-red-400 transition-colors p-1">
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                <button onClick={() => removeComponent(i)} className="text-muted-c hover:text-red-400 transition-colors p-1"><Trash2 className="w-3.5 h-3.5" /></button>
               </div>
             </div>
           ))}
         </div>
       </div>
 
-      {/* Earnings / Deductions Breakdown */}
       <div className="grid grid-cols-2 gap-2">
         {['earning', 'deduction'].map(cat => {
           const base = computeNetPayLocal(wage, components.filter(c => c.name === 'Base'));
           const total = components.filter(c => c.category === cat).reduce((sum, c) => {
-            let amt = c.type === 'percent' && c.of === 'base' ? (base * c.value / 100) : c.type === 'percent' ? (wage * c.value / 100) : c.value;
+            const amt = c.type === 'percent' && c.of === 'base' ? (base * c.value / 100) : c.type === 'percent' ? (wage * c.value / 100) : c.value;
             return sum + amt;
           }, 0);
           return (
@@ -169,10 +162,16 @@ function SalaryBuilder({ profileId, onSaved }: { profileId: string; onSaved: () 
   );
 }
 
-// ---- My Pay View (Employee) ----
 function MyPayView({ profileId }: { profileId: string }) {
-  const myPay = mockDb.getMyPay(profileId);
-  const payrolls = mockDb.getPayrollRecords(profileId);
+  const [myPay, setMyPay] = useState<MyPay | null>(null);
+  const [payrolls, setPayrolls] = useState<PayrollRecord[]>([]);
+
+  useEffect(() => {
+    Promise.all([getMyPay(profileId), getPayrollRecords({ profileId })]).then(([pay, pr]) => {
+      setMyPay(pay);
+      setPayrolls(pr);
+    });
+  }, [profileId]);
 
   if (!myPay) {
     return (
@@ -185,14 +184,12 @@ function MyPayView({ profileId }: { profileId: string }) {
 
   return (
     <div className="space-y-4">
-      {/* Net Pay Card */}
       <div className="bg-gradient-brand rounded-2xl p-6 shadow-glow">
         <p className="text-white/70 text-sm mb-1">Your Net Pay ({myPay.wage_type})</p>
         <p className="text-4xl font-display font-bold text-white">{formatCurrency(myPay.net_pay)}</p>
         <p className="text-white/60 text-xs mt-2">Effective from {formatDate(myPay.effective_from)}</p>
       </div>
 
-      {/* Payslip History */}
       <h3 className="text-sm font-medium text-secondary-c">Payslip History</h3>
       {payrolls.length === 0 ? (
         <div className="py-8 text-center card">
@@ -227,17 +224,36 @@ export default function ProfilePage() {
   const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>('personal');
   const [editing, setEditing] = useState(false);
-  const [, forceUpdate] = useState(0);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [docs, setDocs] = useState<Document[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [editForm, setEditForm] = useState<Partial<Profile>>({});
 
-  useEffect(() => subscribe(() => forceUpdate(n => n + 1)), []);
+  const viewingId = paramId ?? session?.profile.id ?? '';
+  const isAdmin = session?.profile.role === 'admin';
+  const isOwnProfile = viewingId === session?.profile.id;
+
+  const load = useCallback(async () => {
+    if (!viewingId) return;
+    setLoading(true);
+    try {
+      const [p, d] = await Promise.all([getProfile(viewingId), getDocuments(viewingId)]);
+      setProfile(p);
+      setDocs(d);
+    } finally { setLoading(false); }
+  }, [viewingId]);
+
+  useEffect(() => { load(); }, [load]);
 
   if (!session) return null;
 
-  const isAdmin = session.profile.role === 'admin';
-  const viewingId = paramId ?? session.profile.id;
-  const profile = mockDb.getProfile(viewingId);
-  const isOwnProfile = viewingId === session.profile.id;
-  const canEditFull = isAdmin;
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <div className="w-8 h-8 border-2 border-brand-500 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
 
   if (!profile) {
     return (
@@ -248,31 +264,31 @@ export default function ProfilePage() {
     );
   }
 
-  const docs = mockDb.getDocuments(profile.id);
   const showSalaryTab = isAdmin;
 
-  // Edit form state
-  const [editForm, setEditForm] = useState<Partial<typeof profile>>({});
-
   function startEdit() {
-    if (!profile) return;
     setEditForm({
-      full_name: profile.full_name,
-      phone: profile.phone ?? '',
-      address: profile.address ?? '',
-      dob: profile.dob ?? '',
-      job_title: profile.job_title ?? '',
-      department: profile.department ?? '',
+      full_name: profile!.full_name,
+      phone: profile!.phone ?? '',
+      address: profile!.address ?? '',
+      dob: profile!.dob ?? '',
+      job_title: profile!.job_title ?? '',
+      department: profile!.department ?? '',
     });
     setEditing(true);
   }
 
   async function saveEdit() {
     if (!profile) return;
-    mockDb.updateProfile(profile.id, editForm);
-    if (isOwnProfile) await refreshProfile();
-    setEditing(false);
-    showToast('Profile updated!', 'success');
+    try {
+      await updateProfile(profile.id, editForm);
+      if (isOwnProfile) await refreshProfile();
+      await load();
+      setEditing(false);
+      showToast('Profile updated!', 'success');
+    } catch (err: any) {
+      showToast(err.message ?? 'Failed to update', 'error');
+    }
   }
 
   function handleEditChange(field: string, value: string) {
@@ -287,14 +303,12 @@ export default function ProfilePage() {
 
   return (
     <div className="space-y-6 animate-fade-in max-w-3xl">
-      {/* Back (when viewing another employee) */}
       {paramId && (
         <button onClick={() => navigate('/employees')} className="flex items-center gap-2 text-sm text-secondary-c hover:text-primary-c transition-colors">
           <ArrowLeft className="w-4 h-4" /> Back to Employees
         </button>
       )}
 
-      {/* Profile Hero */}
       <div className="card p-6">
         <div className="flex items-start gap-4">
           <div className="relative flex-shrink-0">
@@ -320,7 +334,7 @@ export default function ProfilePage() {
                   <span className="badge badge-neutral">{profile.department ?? 'No dept'}</span>
                 </div>
               </div>
-              {(canEditFull || isOwnProfile) && !editing && (
+              {(isAdmin || isOwnProfile) && !editing && (
                 <button onClick={startEdit} className="btn-secondary btn-sm flex-shrink-0">
                   <Edit3 className="w-3.5 h-3.5" /> Edit
                 </button>
@@ -334,16 +348,13 @@ export default function ProfilePage() {
         </div>
       </div>
 
-      {/* Tabs */}
       <div className="flex gap-1 bg-surface-800 rounded-2xl p-1">
         {tabs.filter(t => t.show).map(t => (
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
             className={`flex items-center gap-2 flex-1 justify-center py-2 px-3 rounded-xl text-sm font-medium transition-all duration-200 ${
-              tab === t.id
-                ? 'bg-brand-600 text-white shadow-glow-sm'
-                : 'text-secondary-c hover:text-primary-c'
+              tab === t.id ? 'bg-brand-600 text-white shadow-glow-sm' : 'text-secondary-c hover:text-primary-c'
             }`}
           >
             {t.icon}
@@ -352,15 +363,13 @@ export default function ProfilePage() {
         ))}
       </div>
 
-      {/* Tab Content */}
       <div className="card p-6">
-        {/* Personal Tab */}
         {tab === 'personal' && (
           <div className="space-y-4">
             {editing ? (
               <>
                 <div className="grid grid-cols-2 gap-4">
-                  {canEditFull && (
+                  {isAdmin && (
                     <>
                       <div className="col-span-2">
                         <label className="label">Full Name</label>
@@ -387,9 +396,7 @@ export default function ProfilePage() {
                 </div>
                 <div className="flex gap-2 pt-2">
                   <button onClick={() => setEditing(false)} className="btn-secondary btn-md flex-1">Cancel</button>
-                  <button onClick={saveEdit} className="btn-primary btn-md flex-1">
-                    <Save className="w-4 h-4" /> Save Changes
-                  </button>
+                  <button onClick={saveEdit} className="btn-primary btn-md flex-1"><Save className="w-4 h-4" /> Save Changes</button>
                 </div>
               </>
             ) : (
@@ -414,7 +421,6 @@ export default function ProfilePage() {
           </div>
         )}
 
-        {/* Private Info Tab */}
         {tab === 'private' && (
           <div className="space-y-5">
             {editing ? (
@@ -464,10 +470,9 @@ export default function ProfilePage() {
           </div>
         )}
 
-        {/* Salary Tab */}
         {tab === 'salary' && (
           showSalaryTab
-            ? <SalaryBuilder profileId={profile.id} onSaved={() => {}} />
+            ? <SalaryBuilder profileId={profile.id} onSaved={load} />
             : <MyPayView profileId={profile.id} />
         )}
       </div>

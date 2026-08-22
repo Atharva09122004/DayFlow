@@ -7,9 +7,9 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { cn, relativeTime } from '@/lib/utils';
-import { isDemo } from '@/lib/supabase';
-import mockDb, { subscribe } from '@/lib/mockData';
+import { supabase } from '@/lib/supabase';
 import { ToastContainer } from '@/components/ui/Toast';
+import type { Notification } from '@/types/database';
 
 const navLinks = [
   { to: '/',           icon: LayoutDashboard, label: 'Dashboard' },
@@ -25,13 +25,20 @@ const adminLinks = [
 
 function NotificationBell({ profileId }: { profileId: string }) {
   const [open, setOpen] = useState(false);
-  const [notifs, setNotifs] = useState(isDemo ? mockDb.getNotifications(profileId) : []);
+  const [notifs, setNotifs] = useState<Notification[]>([]);
   const dropRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!isDemo) return;
-    return subscribe(() => setNotifs(mockDb.getNotifications(profileId)));
-  }, [profileId]);
+  async function loadNotifs() {
+    const { data } = await supabase
+      .from('notifications')
+      .select('*')
+      .eq('profile_id', profileId)
+      .order('created_at', { ascending: false })
+      .limit(20);
+    setNotifs(data ?? []);
+  }
+
+  useEffect(() => { loadNotifs(); }, [profileId]);
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -40,6 +47,16 @@ function NotificationBell({ profileId }: { profileId: string }) {
     document.addEventListener('mousedown', handleClick);
     return () => document.removeEventListener('mousedown', handleClick);
   }, []);
+
+  async function markAllRead() {
+    await supabase.from('notifications').update({ is_read: true }).eq('profile_id', profileId);
+    await loadNotifs();
+  }
+
+  async function markOneRead(id: string) {
+    await supabase.from('notifications').update({ is_read: true }).eq('id', id);
+    await loadNotifs();
+  }
 
   const unread = notifs.filter(n => !n.is_read).length;
 
@@ -64,10 +81,7 @@ function NotificationBell({ profileId }: { profileId: string }) {
           <div className="flex items-center justify-between px-4 py-3 border-b border-surface">
             <span className="text-sm font-semibold text-primary-c">Notifications</span>
             {unread > 0 && (
-              <button
-                onClick={() => { mockDb.markAllNotificationsRead(profileId); setNotifs(mockDb.getNotifications(profileId)); }}
-                className="text-xs text-brand-400 hover:text-brand-300 transition-colors"
-              >
+              <button onClick={markAllRead} className="text-xs text-brand-400 hover:text-brand-300 transition-colors">
                 Mark all read
               </button>
             )}
@@ -78,11 +92,8 @@ function NotificationBell({ profileId }: { profileId: string }) {
             ) : notifs.map(n => (
               <button
                 key={n.id}
-                className={cn(
-                  'w-full text-left px-4 py-3 hover:bg-surface-700/20 transition-colors',
-                  !n.is_read && 'bg-brand-500/5'
-                )}
-                onClick={() => { mockDb.markNotificationRead(n.id); setNotifs(mockDb.getNotifications(profileId)); }}
+                className={cn('w-full text-left px-4 py-3 hover:bg-surface-700/20 transition-colors', !n.is_read && 'bg-brand-500/5')}
+                onClick={() => markOneRead(n.id)}
               >
                 <div className="flex gap-2 items-start">
                   {!n.is_read && <div className="w-1.5 h-1.5 rounded-full bg-brand-500 mt-1.5 flex-shrink-0" />}
@@ -101,7 +112,7 @@ function NotificationBell({ profileId }: { profileId: string }) {
 }
 
 function UserMenu() {
-  const { session, signOut, demoSwitchUser } = useAuth();
+  const { session, signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const dropRef = useRef<HTMLDivElement>(null);
@@ -145,23 +156,7 @@ function UserMenu() {
             >
               <User className="w-4 h-4" /> My Profile
             </button>
-            {isDemo && (
-              <>
-                <div className="divider my-1" />
-                <p className="px-3 py-1 text-[11px] text-muted-c uppercase tracking-wider">Demo: Switch User</p>
-                {session.profile.role === 'admin' ? (
-                  <button onClick={() => { demoSwitchUser('AR0002'); setOpen(false); navigate('/'); }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 text-sm rounded-xl hover:bg-surface-600/40 transition-colors text-amber-400">
-                    <Zap className="w-4 h-4" /> View as Employee
-                  </button>
-                ) : (
-                  <button onClick={() => { demoSwitchUser('AR0001'); setOpen(false); navigate('/'); }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 text-sm rounded-xl hover:bg-surface-600/40 transition-colors text-brand-400">
-                    <Zap className="w-4 h-4" /> View as Admin
-                  </button>
-                )}
-              </>
-            )}
+
             <div className="divider my-1" />
             <button
               onClick={() => { signOut(); navigate('/signin'); }}
@@ -250,14 +245,7 @@ export default function AppShell() {
         <Outlet />
       </main>
 
-      {/* Demo banner */}
-      {isDemo && (
-        <div className="fixed bottom-0 left-0 right-0 z-30 flex justify-center pb-2 pointer-events-none">
-          <div className="glass border border-brand-500/20 rounded-full px-4 py-1.5 text-xs text-brand-400 shadow-glow-sm">
-            🎯 Demo Mode — No Supabase connected. All data is local.
-          </div>
-        </div>
-      )}
+
 
       <ToastContainer />
     </div>

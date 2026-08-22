@@ -1,19 +1,21 @@
-import { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Plus, Search, Users, X, Copy, Check } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import mockDb from '@/lib/mockData';
-import { subscribe } from '@/lib/mockData';
+import { getProfiles, getEmployeeStatusToday, addEmployee } from '@/lib/db';
 import { formatDate } from '@/lib/utils';
 import Modal from '@/components/ui/Modal';
 import { showToast } from '@/components/ui/Toast';
-import type { Profile } from '@/types/database';
+import { supabase } from '@/lib/supabase';
+import type { Profile, EmployeeStatusToday } from '@/types/database';
 
 function StatusDot({ color }: { color: 'green' | 'yellow' | 'red' }) {
   return <div className={`status-dot ${color === 'green' ? 'status-dot-green' : color === 'yellow' ? 'status-dot-yellow' : 'status-dot-red'}`} />;
 }
 
-function AddEmployeeModal({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
+function AddEmployeeModal({
+  companyId, onClose, onAdded,
+}: { companyId: string; onClose: () => void; onAdded: () => void }) {
   const [form, setForm] = useState({
     fullName: '', email: '', jobTitle: '', department: '',
     phone: '', address: '', dob: '', dateOfJoining: new Date().toISOString().split('T')[0],
@@ -43,9 +45,21 @@ function AddEmployeeModal({ onClose, onAdded }: { onClose: () => void; onAdded: 
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setLoading(true);
     try {
-      const result = mockDb.addEmployee(form);
-      setCredentials({ loginId: result.profile.login_id, password: result.tempPassword });
+      // Generate login_id via RPC
+      const { data: loginId } = await supabase.rpc('generate_login_id', { p_company_id: companyId });
+      const tempPassword = Math.random().toString(36).slice(-8) + 'A1!';
+
+      await addEmployee({
+        ...form,
+        companyId,
+        tempPassword,
+        loginId,
+      });
+
+      setCredentials({ loginId, password: tempPassword });
       onAdded();
+    } catch (err: any) {
+      showToast(err.message ?? 'Failed to add employee', 'error');
     } finally {
       setLoading(false);
     }
@@ -150,9 +164,26 @@ export default function EmployeesPage() {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [showAdd, setShowAdd] = useState(false);
-  const [, forceUpdate] = useState(0);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [statusList, setStatusList] = useState<EmployeeStatusToday[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  useEffect(() => subscribe(() => forceUpdate(n => n + 1)), []);
+  const load = useCallback(async () => {
+    if (!session) return;
+    setLoading(true);
+    try {
+      const [p, s] = await Promise.all([
+        getProfiles(session.company.id),
+        getEmployeeStatusToday(session.company.id),
+      ]);
+      setProfiles(p);
+      setStatusList(s);
+    } finally {
+      setLoading(false);
+    }
+  }, [session]);
+
+  useEffect(() => { load(); }, [load]);
 
   if (!session || session.profile.role !== 'admin') {
     return (
@@ -162,9 +193,6 @@ export default function EmployeesPage() {
       </div>
     );
   }
-
-  const profiles = mockDb.getProfiles();
-  const statusList = mockDb.getEmployeeStatusToday();
 
   const filtered = profiles.filter(p =>
     p.full_name.toLowerCase().includes(search.toLowerCase()) ||
@@ -181,7 +209,6 @@ export default function EmployeesPage() {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* Header */}
       <div className="flex items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-display font-bold text-primary-c">Employees</h1>
@@ -196,7 +223,6 @@ export default function EmployeesPage() {
         </button>
       </div>
 
-      {/* Search */}
       <div className="relative max-w-sm">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-c" />
         <input
@@ -212,8 +238,11 @@ export default function EmployeesPage() {
         )}
       </div>
 
-      {/* Employee Grid by Department */}
-      {Object.keys(deptGroups).length === 0 ? (
+      {loading ? (
+        <div className="flex items-center justify-center py-20">
+          <div className="w-8 h-8 border-2 border-brand-500 border-t-transparent rounded-full animate-spin" />
+        </div>
+      ) : Object.keys(deptGroups).length === 0 ? (
         <div className="py-20 text-center">
           <Users className="w-12 h-12 text-muted-c mx-auto mb-3" />
           <p className="text-secondary-c">No employees found</p>
@@ -253,9 +282,12 @@ export default function EmployeesPage() {
         ))
       )}
 
-      {/* Add Employee Modal */}
       <Modal isOpen={showAdd} onClose={() => setShowAdd(false)} title="Add New Employee" maxWidth="lg">
-        <AddEmployeeModal onClose={() => setShowAdd(false)} onAdded={() => showToast('Employee added successfully!', 'success')} />
+        <AddEmployeeModal
+          companyId={session.company.id}
+          onClose={() => setShowAdd(false)}
+          onAdded={() => { showToast('Employee added successfully!', 'success'); load(); }}
+        />
       </Modal>
     </div>
   );

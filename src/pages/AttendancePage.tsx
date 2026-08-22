@@ -1,32 +1,46 @@
-import { useState, useEffect } from 'react';
-import { ChevronLeft, ChevronRight, Search, X, Clock, LogIn, LogOut } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { ChevronLeft, ChevronRight, Search, X, LogIn, LogOut } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import mockDb from '@/lib/mockData';
-import { subscribe } from '@/lib/mockData';
+import {
+  getTodayAttendance, checkIn, checkOut,
+  getAllAttendanceForDate, getProfiles, getEmployeeStatusToday, getAttendance,
+} from '@/lib/db';
 import { formatTime, formatHours, monthName } from '@/lib/utils';
 import { showToast } from '@/components/ui/Toast';
+import type { Attendance, Profile, EmployeeStatusToday } from '@/types/database';
 
-function CheckInOutButton({ profileId }: { profileId: string }) {
+function CheckInOutButton({ profileId, onRefresh }: { profileId: string; onRefresh: () => void }) {
   const [loading, setLoading] = useState(false);
-  const [, forceUpdate] = useState(0);
+  const [todayAtt, setTodayAtt] = useState<Attendance | null>(null);
 
-  useEffect(() => subscribe(() => forceUpdate(n => n + 1)), []);
+  const load = useCallback(async () => {
+    const att = await getTodayAttendance(profileId);
+    setTodayAtt(att);
+  }, [profileId]);
 
-  const todayAtt = mockDb.getTodayAttendance(profileId);
+  useEffect(() => { load(); }, [load]);
 
   async function handleCheckIn() {
     setLoading(true);
     try {
-      mockDb.checkIn(profileId);
+      await checkIn(profileId);
       showToast('Checked in successfully!', 'success');
+      await load();
+      onRefresh();
+    } catch (e: any) {
+      showToast(e.message ?? 'Check-in failed', 'error');
     } finally { setLoading(false); }
   }
 
   async function handleCheckOut() {
     setLoading(true);
     try {
-      mockDb.checkOut(profileId);
+      await checkOut(profileId);
       showToast('Checked out successfully!', 'success');
+      await load();
+      onRefresh();
+    } catch (e: any) {
+      showToast(e.message ?? 'Check-out failed', 'error');
     } finally { setLoading(false); }
   }
 
@@ -45,7 +59,7 @@ function CheckInOutButton({ profileId }: { profileId: string }) {
           <div className="status-dot-green" />
           <div>
             <p className="text-xs text-muted-c">Checked in at</p>
-            <p className="text-sm font-semibold text-emerald-400">{formatTime(todayAtt.check_in)}</p>
+            <p className="text-sm font-semibold text-emerald-400">{formatTime(todayAtt.check_in!)}</p>
           </div>
         </div>
         <button id="check-out-btn" onClick={handleCheckOut} disabled={loading} className="btn-danger btn-lg">
@@ -71,37 +85,72 @@ function CheckInOutButton({ profileId }: { profileId: string }) {
 
 export default function AttendancePage() {
   const { session } = useAuth();
-  const [, forceUpdate] = useState(0);
   const [adminDate, setAdminDate] = useState(new Date().toISOString().split('T')[0]);
   const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [adminRecords, setAdminRecords] = useState<Attendance[]>([]);
+  const [monthAtt, setMonthAtt] = useState<Attendance[]>([]);
+  const [statusList, setStatusList] = useState<EmployeeStatusToday[]>([]);
+  const [refreshKey, setRefreshKey] = useState(0);
 
-  useEffect(() => subscribe(() => forceUpdate(n => n + 1)), []);
+  const now = new Date();
+  const isAdmin = session?.profile.role === 'admin';
+
+  const load = useCallback(async () => {
+    if (!session) return;
+    setLoading(true);
+    try {
+      if (isAdmin) {
+        const [p, att, s] = await Promise.all([
+          getProfiles(session.company.id),
+          getAllAttendanceForDate(adminDate, session.company.id),
+          getEmployeeStatusToday(session.company.id),
+        ]);
+        setProfiles(p);
+        setAdminRecords(att);
+        setStatusList(s);
+      } else {
+        const month = now.getMonth() + 1;
+        const year = now.getFullYear();
+        const att = await getAttendance(session.profile.id, year, month);
+        setMonthAtt(att);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [session, isAdmin, adminDate, refreshKey]);
+
+  useEffect(() => { load(); }, [load]);
 
   if (!session) return null;
   const { profile } = session;
-  const isAdmin = profile.role === 'admin';
-  const now = new Date();
+
+  function shiftDate(delta: number) {
+    const d = new Date(adminDate + 'T12:00:00');
+    d.setDate(d.getDate() + delta);
+    setAdminDate(d.toISOString().split('T')[0]);
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <div className="w-8 h-8 border-2 border-brand-500 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
 
   if (isAdmin) {
-    // Admin: Cross-company daily view
     const dateObj = new Date(adminDate + 'T12:00:00');
-    const records = mockDb.getAllAttendanceForDate(adminDate);
-    const profiles = mockDb.getProfiles();
-
-    // Build full list: profiles with or without attendance for that day
-    const allRows = profiles.filter(p =>
-      p.full_name.toLowerCase().includes(search.toLowerCase()) ||
-      (p.department ?? '').toLowerCase().includes(search.toLowerCase())
-    ).map(p => {
-      const att = records.find(r => r.profile_id === p.id);
-      return { profile: p, att };
-    });
-
-    function shiftDate(delta: number) {
-      const d = new Date(adminDate + 'T12:00:00');
-      d.setDate(d.getDate() + delta);
-      setAdminDate(d.toISOString().split('T')[0]);
-    }
+    const allRows = profiles
+      .filter(p =>
+        p.full_name.toLowerCase().includes(search.toLowerCase()) ||
+        (p.department ?? '').toLowerCase().includes(search.toLowerCase())
+      )
+      .map(p => {
+        const att = adminRecords.find(r => r.profile_id === p.id);
+        return { profile: p, att };
+      });
 
     const presentCount = allRows.filter(r => r.att?.check_in).length;
     const absentCount = allRows.length - presentCount;
@@ -121,7 +170,6 @@ export default function AttendancePage() {
           </div>
         </div>
 
-        {/* Date Nav + Search */}
         <div className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-1 card p-1">
             <button onClick={() => shiftDate(-1)} className="btn-ghost btn-sm p-1.5 rounded-lg"><ChevronLeft className="w-4 h-4" /></button>
@@ -143,7 +191,6 @@ export default function AttendancePage() {
           </div>
         </div>
 
-        {/* Table */}
         <div className="table-wrap">
           <table className="table">
             <thead>
@@ -180,6 +227,9 @@ export default function AttendancePage() {
                   </td>
                 </tr>
               ))}
+              {allRows.length === 0 && (
+                <tr><td colSpan={6} className="text-center py-8 text-muted-c">No employees found</td></tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -187,10 +237,9 @@ export default function AttendancePage() {
     );
   }
 
-  // Employee: Own monthly view
+  // Employee view
   const month = now.getMonth() + 1;
   const year = now.getFullYear();
-  const monthAtt = mockDb.getAttendance(profile.id, year, month);
   const presentDays = monthAtt.filter(a => a.status === 'present').length;
   const totalDays = new Date(year, month, 0).getDate();
   const workDays = Array.from({ length: totalDays }, (_, i) => {
@@ -200,7 +249,6 @@ export default function AttendancePage() {
   const totalHours = monthAtt.reduce((s, a) => s + (a.work_hours ?? 0), 0);
   const extraHours = monthAtt.reduce((s, a) => s + (a.extra_hours ?? 0), 0);
 
-  // Build full calendar of month
   const calendarDays = Array.from({ length: totalDays }, (_, i) => {
     const date = new Date(year, month - 1, i + 1);
     const dateStr = date.toISOString().split('T')[0];
@@ -217,10 +265,9 @@ export default function AttendancePage() {
           <h1 className="text-2xl font-display font-bold text-primary-c">My Attendance</h1>
           <p className="text-sm text-secondary-c">{monthName(month)} {year}</p>
         </div>
-        <CheckInOutButton profileId={profile.id} />
+        <CheckInOutButton profileId={profile.id} onRefresh={() => setRefreshKey(k => k + 1)} />
       </div>
 
-      {/* Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
           { label: 'Days Present', value: presentDays, sub: `of ${workDays} work days`, color: 'text-emerald-400' },
@@ -236,7 +283,6 @@ export default function AttendancePage() {
         ))}
       </div>
 
-      {/* Attendance Log Table */}
       <div className="table-wrap">
         <table className="table">
           <thead>

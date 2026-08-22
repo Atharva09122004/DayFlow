@@ -1,7 +1,5 @@
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import type { Profile, Company } from '@/types/database';
-import { isDemo } from '@/lib/supabase';
-import mockDb from '@/lib/mockData';
 import { supabase } from '@/lib/supabase';
 
 // ---- Context Shape ----
@@ -25,8 +23,6 @@ interface AuthContextValue {
   }) => Promise<{ error?: string }>;
   signOut: () => void;
   refreshProfile: () => Promise<void>;
-  // Demo-only: switch current user role for testing
-  demoSwitchUser: (loginId: string) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -34,30 +30,48 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  // Flag: suppress the onAuthStateChange listener during sign-up
+  // (prevents hydrateSession running before company/profile rows are created)
+  const isSigningUp = useRef(false);
+
+  // ---- Hydrate session from DB ----
+  async function hydrateSession(userId: string): Promise<boolean> {
+    const { data: profile, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .maybeSingle();   // maybeSingle() → returns null instead of 406 when no row found
+
+    if (error || !profile) return false;
+
+    const { data: company } = await supabase
+      .from('companies')
+      .select('*')
+      .eq('id', profile.company_id)
+      .maybeSingle();
+
+    if (company) {
+      setSession({ profile, company });
+      return true;
+    }
+    return false;
+  }
 
   // ---- Restore session on mount ----
   useEffect(() => {
-    if (isDemo) {
-      // Restore from sessionStorage if present
-      const saved = sessionStorage.getItem('dayflow_demo_session');
-      if (saved) {
-        try { setSession(JSON.parse(saved)); } catch {}
-      }
-      setIsLoading(false);
-      return;
-    }
-
-    // Real Supabase: restore session
     supabase.auth.getSession().then(async ({ data: { session: sbSession } }) => {
       if (sbSession?.user) {
-        await hydrateSessionFromSupabase(sbSession.user.id);
+        await hydrateSession(sbSession.user.id);
       }
       setIsLoading(false);
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, sbSession) => {
+      // Skip during sign-up to avoid the race condition
+      if (isSigningUp.current) return;
+
       if (event === 'SIGNED_IN' && sbSession?.user) {
-        await hydrateSessionFromSupabase(sbSession.user.id);
+        await hydrateSession(sbSession.user.id);
       } else if (event === 'SIGNED_OUT') {
         setSession(null);
       }
@@ -66,47 +80,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => subscription.unsubscribe();
   }, []);
 
-  async function hydrateSessionFromSupabase(userId: string) {
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', userId)
-      .single();
-
-    if (!profile) return;
-
-    const { data: company } = await supabase
-      .from('companies')
-      .select('*')
-      .eq('id', profile.company_id)
-      .single();
-
-    if (company) {
-      setSession({ profile, company });
-    }
-  }
-
+  // ---- Sign In ----
   const signIn = useCallback(async (loginId: string, password: string): Promise<{ error?: string }> => {
     setIsLoading(true);
     try {
-      if (isDemo) {
-        const result = await mockDb.signIn(loginId, password);
-        if (!result) { setIsLoading(false); return { error: 'Invalid login ID or password.' }; }
-        const s: AuthSession = { profile: result.profile, company: result.company };
-        setSession(s);
-        sessionStorage.setItem('dayflow_demo_session', JSON.stringify(s));
-        return {};
-      }
-
-      // Real Supabase: resolve login_id → email first
+      // Resolve login_id → email
       let email = loginId;
       if (!loginId.includes('@')) {
         const { data: profileRow } = await supabase
           .from('profiles')
           .select('email')
           .eq('login_id', loginId.toUpperCase())
-          .single();
-        if (!profileRow) { setIsLoading(false); return { error: 'Login ID not found.' }; }
+          .maybeSingle();
+        if (!profileRow) return { error: 'Login ID not found. Check your credentials.' };
         email = profileRow.email;
       }
 
@@ -118,6 +104,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // ---- Sign Up ----
   const signUp = useCallback(async (params: {
     companyName: string;
     prefix: string;
@@ -128,92 +115,66 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     logoUrl?: string;
   }): Promise<{ error?: string }> => {
     setIsLoading(true);
-    try {
-      if (isDemo) {
-        const result = await mockDb.signUp(params);
-        const s: AuthSession = { profile: result.profile, company: result.company };
-        setSession(s);
-        sessionStorage.setItem('dayflow_demo_session', JSON.stringify(s));
-        return {};
-      }
+    isSigningUp.current = true;
 
-      // Real Supabase sign-up flow
-      // 1. Create auth user
+    try {
+      // 1. Create auth user (session may be null if email confirmation is ON)
       const { data: authData, error: authError } = await supabase.auth.signUp({
         email: params.email,
         password: params.password,
         options: { data: { full_name: params.adminName } },
       });
-      if (authError || !authData.user) return { error: authError?.message ?? 'Sign-up failed.' };
+      if (authError || !authData.user) {
+        return { error: authError?.message ?? 'Sign-up failed.' };
+      }
 
-      // 2. Create company row
-      const { data: company, error: companyError } = await supabase
-        .from('companies')
-        .insert({ name: params.companyName, login_id_prefix: params.prefix, logo_url: params.logoUrl ?? null })
-        .select()
-        .single();
-      if (companyError || !company) return { error: companyError?.message ?? 'Failed to create company.' };
+      const avatarUrl = `https://api.dicebear.com/8.x/initials/svg?seed=${encodeURIComponent(params.adminName)}&backgroundColor=4f46e5,7c3aed`;
 
-      // 3. Generate login_id via RPC
-      const { data: loginId } = await supabase.rpc('generate_login_id', { p_company_id: company.id });
-
-      // 4. Insert profile
-      const { error: profileError } = await supabase.from('profiles').insert({
-        id: authData.user.id,
-        company_id: company.id,
-        login_id: loginId,
-        full_name: params.adminName,
-        email: params.email,
-        role: 'admin',
-        phone: params.phone,
-        avatar_url: `https://api.dicebear.com/8.x/initials/svg?seed=${encodeURIComponent(params.adminName)}&backgroundColor=4f46e5,7c3aed`,
+      // 2. Use a single SECURITY DEFINER RPC to create company + profile atomically.
+      //    This bypasses RLS entirely — works even when there is no active session
+      //    (i.e. when email confirmation is enabled in Supabase).
+      const { data: result, error: setupError } = await supabase.rpc('setup_new_company', {
+        p_user_id:      authData.user.id,
+        p_company_name: params.companyName,
+        p_prefix:       params.prefix,
+        p_admin_name:   params.adminName,
+        p_email:        params.email,
+        p_phone:        params.phone ?? '',
+        p_avatar_url:   avatarUrl,
       });
-      if (profileError) return { error: profileError.message };
+      if (setupError) {
+        return { error: setupError.message };
+      }
+
+      // 3. If we got a live session (email confirmation disabled), hydrate now.
+      //    If not (email confirmation enabled), the user will log in separately
+      //    after confirming their email.
+      if (authData.session) {
+        await hydrateSession(authData.user.id);
+      }
+
       return {};
     } finally {
+      isSigningUp.current = false;
       setIsLoading(false);
     }
   }, []);
 
+  // ---- Sign Out ----
   const signOut = useCallback(() => {
-    if (isDemo) {
-      sessionStorage.removeItem('dayflow_demo_session');
-      setSession(null);
-      return;
-    }
     supabase.auth.signOut();
     setSession(null);
   }, []);
 
+  // ---- Refresh Profile ----
   const refreshProfile = useCallback(async () => {
     if (!session) return;
-    if (isDemo) {
-      const updated = mockDb.getProfile(session.profile.id);
-      if (updated) setSession(prev => prev ? { ...prev, profile: updated } : prev);
-      return;
-    }
-    await hydrateSessionFromSupabase(session.profile.id);
+    await hydrateSession(session.profile.id);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.profile.id]);
 
-  const demoSwitchUser = useCallback((loginId: string) => {
-    if (!isDemo) return;
-    const profile = mockDb.getProfiles().find(p => p.login_id === loginId);
-    if (!profile) return;
-    const s: AuthSession = { profile, company: mockDb['company' as keyof typeof mockDb] as unknown as Company };
-    // Grab company from mock
-    const company = { ...mockDb } as unknown as Record<string, unknown>;
-    void company;
-    const comp = (mockDb as unknown as { company: Company }).company ?? session?.company;
-    if (!comp) return;
-    const newSession: AuthSession = { profile, company: comp };
-    setSession(newSession);
-    sessionStorage.setItem('dayflow_demo_session', JSON.stringify(newSession));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   return (
-    <AuthContext.Provider value={{ session, isLoading, signIn, signUp, signOut, refreshProfile, demoSwitchUser }}>
+    <AuthContext.Provider value={{ session, isLoading, signIn, signUp, signOut, refreshProfile }}>
       {children}
     </AuthContext.Provider>
   );

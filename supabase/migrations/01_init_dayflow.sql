@@ -245,12 +245,20 @@ create or replace function is_admin() returns boolean as $$
   select role = 'admin' from profiles where id = auth.uid();
 $$ language sql stable security definer;
 
+-- Companies
+create policy "companies_insert_authenticated" on companies
+  for insert with check (auth.uid() is not null);
+create policy "companies_select_own" on companies
+  for select using (id = current_company_id());
+create policy "companies_update_admin" on companies
+  for update using (id = current_company_id() and is_admin());
+
 -- Profiles
 create policy "profiles_select_same_company" on profiles
   for select using (company_id = current_company_id());
 
-create policy "profiles_insert_admin" on profiles
-  for insert with check (is_admin() or (select count(*) from profiles) = 0);
+create policy "profiles_insert_own_or_admin" on profiles
+  for insert with check (id = auth.uid() or is_admin());
 
 create policy "profiles_update_own_or_admin" on profiles
   for update using (id = auth.uid() or is_admin());

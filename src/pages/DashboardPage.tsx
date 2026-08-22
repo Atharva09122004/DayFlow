@@ -1,45 +1,92 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Users, Clock, Calendar, DollarSign, TrendingUp,
+  Users, Clock, Calendar, DollarSign,
   ArrowRight, CheckCircle2, AlertCircle, Timer, Zap
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import mockDb from '@/lib/mockData';
+import {
+  getProfiles, getTodayAttendance, getEmployeeStatusToday,
+  getTimeOffRequests, getPayrollRecords, getTimeOffBalances, getMyPay, getAttendance,
+} from '@/lib/db';
 import { formatCurrency, formatTime, monthName } from '@/lib/utils';
-import { subscribe } from '@/lib/mockData';
+import type { Profile, TimeOffBalance, EmployeeStatusToday, TimeOffRequest, PayrollRecord } from '@/types/database';
 
 export default function DashboardPage() {
   const { session } = useAuth();
-  const [, forceUpdate] = useState(0);
-
-  useEffect(() => {
-    return subscribe(() => forceUpdate(n => n + 1));
-  }, []);
-
-  if (!session) return null;
-  const { profile } = session;
-  const isAdmin = profile.role === 'admin';
-
-  const profiles = mockDb.getProfiles();
-  const todayAtt = mockDb.getTodayAttendance(profile.id);
-  const statusList = mockDb.getEmployeeStatusToday();
   const now = new Date();
   const month = now.getMonth() + 1;
   const year = now.getFullYear();
+  const isAdmin = session?.profile.role === 'admin';
+
+  // Admin state
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [statusList, setStatusList] = useState<EmployeeStatusToday[]>([]);
+  const [pendingLeaves, setPendingLeaves] = useState<TimeOffRequest[]>([]);
+  const [payrollRecords, setPayrollRecords] = useState<PayrollRecord[]>([]);
+
+  // Employee state
+  const [todayAtt, setTodayAtt] = useState<import('@/types/database').Attendance | null>(null);
+  const [balances, setBalances] = useState<TimeOffBalance[]>([]);
+  const [myPay, setMyPay] = useState<import('@/types/database').MyPay | null>(null);
+  const [myRequests, setMyRequests] = useState<TimeOffRequest[]>([]);
+  const [monthAtt, setMonthAtt] = useState<import('@/types/database').Attendance[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    if (!session) return;
+    setLoading(true);
+    try {
+      if (isAdmin) {
+        const [p, s, l, pr] = await Promise.all([
+          getProfiles(session.company.id),
+          getEmployeeStatusToday(session.company.id),
+          getTimeOffRequests({ status: 'pending' }),
+          getPayrollRecords({ month, year }),
+        ]);
+        setProfiles(p);
+        setStatusList(s);
+        setPendingLeaves(l);
+        setPayrollRecords(pr);
+      } else {
+        const [att, bal, pay, req, mAtt] = await Promise.all([
+          getTodayAttendance(session.profile.id),
+          getTimeOffBalances(session.profile.id),
+          getMyPay(session.profile.id),
+          getTimeOffRequests({ profileId: session.profile.id }),
+          getAttendance(session.profile.id, year, month),
+        ]);
+        setTodayAtt(att);
+        setBalances(bal);
+        setMyPay(pay);
+        setMyRequests(req);
+        setMonthAtt(mAtt);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [session, isAdmin, month, year]);
+
+  useEffect(() => { load(); }, [load]);
+
+  if (!session) return null;
+  const { profile } = session;
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <div className="w-8 h-8 border-2 border-brand-500 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
 
   if (isAdmin) {
-    // Admin Dashboard
     const presentToday = statusList.filter(s => s.status_color === 'green').length;
-    const onLeave = statusList.filter(s => s.status_color === 'yellow').length;
     const absent = statusList.filter(s => s.status_color === 'red').length;
-    const pendingLeaves = mockDb.getTimeOffRequests().filter(r => r.status === 'pending').length;
-    const totalPayroll = mockDb.getPayrollRecords().filter(r => r.month === month && r.year === year)
-      .reduce((sum, r) => sum + r.net_pay, 0);
+    const totalPayroll = payrollRecords.reduce((sum, r) => sum + r.net_pay, 0);
 
     return (
       <div className="space-y-6 animate-fade-in">
-        {/* Header */}
         <div>
           <h1 className="text-2xl font-display font-bold text-primary-c">
             Good {getGreeting()}, {profile.full_name.split(' ')[0]} 👋
@@ -49,17 +96,14 @@ export default function DashboardPage() {
           </p>
         </div>
 
-        {/* Stat Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <StatCard icon={<Users className="w-5 h-5" />} color="brand" label="Total Employees" value={profiles.length} />
           <StatCard icon={<CheckCircle2 className="w-5 h-5" />} color="success" label="Present Today" value={presentToday} sub={`${absent} absent`} />
-          <StatCard icon={<Calendar className="w-5 h-5" />} color="warning" label="Pending Leaves" value={pendingLeaves} />
+          <StatCard icon={<Calendar className="w-5 h-5" />} color="warning" label="Pending Leaves" value={pendingLeaves.length} />
           <StatCard icon={<DollarSign className="w-5 h-5" />} color="brand" label="Payroll This Month" value={totalPayroll > 0 ? formatCurrency(totalPayroll) : '—'} />
         </div>
 
-        {/* Two-column layout */}
         <div className="grid lg:grid-cols-2 gap-6">
-          {/* Today's Attendance */}
           <div className="card p-5">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-base font-semibold text-primary-c">Today's Status</h2>
@@ -86,10 +130,12 @@ export default function DashboardPage() {
                   </div>
                 );
               })}
+              {profiles.length === 0 && (
+                <p className="text-sm text-muted-c py-4 text-center">No employees yet</p>
+              )}
             </div>
           </div>
 
-          {/* Pending Leave Requests */}
           <div className="card p-5">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-base font-semibold text-primary-c">Pending Leave Requests</h2>
@@ -97,15 +143,15 @@ export default function DashboardPage() {
                 Review <ArrowRight className="w-3 h-3" />
               </Link>
             </div>
-            {mockDb.getTimeOffRequests().filter(r => r.status === 'pending').length === 0 ? (
+            {pendingLeaves.length === 0 ? (
               <div className="py-8 text-center">
                 <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto mb-2" />
                 <p className="text-sm text-muted-c">All caught up!</p>
               </div>
             ) : (
               <div className="space-y-2">
-                {mockDb.getTimeOffRequests().filter(r => r.status === 'pending').slice(0, 5).map(req => {
-                  const emp = profiles.find(p => p.id === req.profile_id);
+                {pendingLeaves.slice(0, 5).map(req => {
+                  const emp = (req as any).profile;
                   return (
                     <div key={req.id} className="flex items-center gap-3 py-2">
                       <img src={emp?.avatar_url ?? ''} alt={emp?.full_name} className="w-8 h-8 rounded-full" />
@@ -122,7 +168,6 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Quick Links */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[
             { to: '/employees', icon: <Users className="w-5 h-5" />, label: 'Manage Employees', color: 'text-brand-400' },
@@ -141,16 +186,11 @@ export default function DashboardPage() {
   }
 
   // Employee Dashboard
-  const balances = mockDb.getTimeOffBalances(profile.id);
-  const myPay = mockDb.getMyPay(profile.id);
-  const myRequests = mockDb.getTimeOffRequests(profile.id);
-  const monthAtt = mockDb.getAttendance(profile.id, year, month);
   const presentDays = monthAtt.filter(a => a.status === 'present').length;
   const totalWorkDays = getWorkDaysInMonth(year, month);
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-display font-bold text-primary-c">
@@ -160,7 +200,6 @@ export default function DashboardPage() {
             {now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}
           </p>
         </div>
-        {/* Check-in status */}
         <div className={`card p-3 flex items-center gap-2 flex-shrink-0 ${todayAtt?.check_in ? 'border-emerald-500/30' : 'border-red-500/20'}`}>
           {todayAtt?.check_in ? (
             <><div className="status-dot-green" /><span className="text-sm text-emerald-400 font-medium">Checked In</span></>
@@ -170,7 +209,6 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard icon={<CheckCircle2 className="w-5 h-5" />} color="success" label={`Attendance (${monthName(month)})`} value={`${presentDays}/${totalWorkDays}`} sub="working days" />
         <StatCard icon={<Timer className="w-5 h-5" />} color="brand" label="Check-in Time" value={todayAtt?.check_in ? formatTime(todayAtt.check_in) : '—'} />
@@ -179,7 +217,6 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid lg:grid-cols-2 gap-6">
-        {/* My Leave Balances */}
         <div className="card p-5">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-semibold text-primary-c">Leave Balances</h2>
@@ -188,7 +225,9 @@ export default function DashboardPage() {
             </Link>
           </div>
           <div className="space-y-3">
-            {balances.map(bal => {
+            {balances.length === 0 ? (
+              <p className="text-sm text-muted-c text-center py-4">No leave balances assigned yet</p>
+            ) : balances.map(bal => {
               const remaining = bal.allocated_days - bal.used_days;
               const pct = bal.allocated_days > 0 ? (bal.used_days / bal.allocated_days) * 100 : 0;
               const colors = { paid: 'bg-brand-500', sick: 'bg-amber-500', unpaid: 'bg-surface-400' };
@@ -200,7 +239,7 @@ export default function DashboardPage() {
                   </div>
                   <div className="h-1.5 rounded-full bg-surface-600">
                     <div
-                      className={`h-full rounded-full ${colors[bal.time_off_type]} transition-all`}
+                      className={`h-full rounded-full ${colors[bal.time_off_type as keyof typeof colors]} transition-all`}
                       style={{ width: `${Math.min(pct, 100)}%` }}
                     />
                   </div>
@@ -210,7 +249,6 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* My Recent Requests */}
         <div className="card p-5">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-semibold text-primary-c">My Leave Requests</h2>
@@ -242,7 +280,6 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Quick Actions */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         {[
           { to: '/attendance', icon: <Clock className="w-5 h-5" />, label: 'Check In / Out', color: 'text-emerald-400' },
@@ -287,7 +324,7 @@ function getGreeting() {
   return 'evening';
 }
 
-function getRemaining(balances: ReturnType<typeof mockDb.getTimeOffBalances>, type: string) {
+function getRemaining(balances: TimeOffBalance[], type: string) {
   const b = balances.find(b => b.time_off_type === type);
   return b ? b.allocated_days - b.used_days : 0;
 }
@@ -302,5 +339,4 @@ function getWorkDaysInMonth(year: number, month: number) {
   return count;
 }
 
-// Re-export StatCard for other pages
 export { StatCard };

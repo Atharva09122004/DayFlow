@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { Eye, EyeOff, Zap, ArrowRight } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { showToast } from '@/components/ui/Toast';
-import { isDemo } from '@/lib/supabase';
 import { ToastContainer } from '@/components/ui/Toast';
 
 export default function SignInPage() {
@@ -112,30 +111,7 @@ export default function SignInPage() {
             </button>
           </form>
 
-          {/* Quick demo logins */}
-          {isDemo && (
-            <div className="mt-5 pt-5 border-t border-surface space-y-2">
-              <p className="text-xs text-muted-c text-center mb-3">Quick Demo Login</p>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  id="demo-admin-btn"
-                  onClick={() => quickLogin('AR0001')}
-                  className="btn-secondary btn-sm text-xs"
-                  disabled={loading}
-                >
-                  👑 Admin (AR0001)
-                </button>
-                <button
-                  id="demo-employee-btn"
-                  onClick={() => quickLogin('AR0002')}
-                  className="btn-secondary btn-sm text-xs"
-                  disabled={loading}
-                >
-                  👤 Employee (AR0002)
-                </button>
-              </div>
-            </div>
-          )}
+
         </div>
 
         <p className="text-center text-sm text-muted-c mt-4">

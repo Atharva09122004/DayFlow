@@ -1,25 +1,33 @@
-import { useState, useEffect, useRef } from 'react';
-import { DollarSign, Play, FileText, Printer, X, Building2 } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { DollarSign, Play, FileText, Printer, Building2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import mockDb from '@/lib/mockData';
-import { subscribe } from '@/lib/mockData';
+import { getMyPay, getPayrollRecords, getSalaryStructure, generatePayroll } from '@/lib/db';
+import { computeNetPayLocal } from '@/lib/db';
 import { formatCurrency, formatDate, monthName } from '@/lib/utils';
 import { showToast } from '@/components/ui/Toast';
 import Modal from '@/components/ui/Modal';
-import type { PayrollRecord } from '@/types/database';
+import type { PayrollRecord, SalaryStructure, SalaryComponent, Profile, MyPay } from '@/types/database';
 
-function PayslipModal({ record }: { record: PayrollRecord & { profile?: { full_name: string; department?: string | null; job_title?: string | null; avatar_url?: string | null; login_id: string } } }) {
+type PayrollWithProfile = PayrollRecord & {
+  profile?: Pick<Profile, 'full_name' | 'department' | 'job_title' | 'avatar_url' | 'login_id'>;
+};
+
+function PayslipModal({ record }: { record: PayrollWithProfile }) {
   const { session } = useAuth();
   const printRef = useRef<HTMLDivElement>(null);
-  const salary = mockDb.getSalaryStructure(record.profile_id);
+  const [salary, setSalary] = useState<SalaryStructure | null>(null);
 
-  function handlePrint() {
-    window.print();
-  }
+  useEffect(() => {
+    getSalaryStructure(record.profile_id).then(setSalary);
+  }, [record.profile_id]);
 
-  const earnings = salary?.components.filter(c => c.category === 'earning') ?? [];
-  const deductions = salary?.components.filter(c => c.category === 'deduction') ?? [];
-  const baseAmount = earnings.find(c => c.name === 'Base') ? (salary!.wage_amount * (earnings.find(c => c.name === 'Base')!.value / 100)) : 0;
+  function handlePrint() { window.print(); }
+
+  const earnings = salary?.components.filter((c: SalaryComponent) => c.category === 'earning') ?? [];
+  const deductions = salary?.components.filter((c: SalaryComponent) => c.category === 'deduction') ?? [];
+  const baseAmount = earnings.find((c: SalaryComponent) => c.name === 'Base')
+    ? (salary!.wage_amount * (earnings.find((c: SalaryComponent) => c.name === 'Base')!.value / 100))
+    : 0;
 
   function compAmt(comp: { type: string; value: number; of: string }) {
     if (comp.type === 'fixed') return comp.value;
@@ -27,12 +35,11 @@ function PayslipModal({ record }: { record: PayrollRecord & { profile?: { full_n
     return (salary?.wage_amount ?? 0) * comp.value / 100;
   }
 
-  const totalEarnings = earnings.reduce((s, c) => s + compAmt(c), 0);
-  const totalDeductions = deductions.reduce((s, c) => s + compAmt(c), 0);
+  const totalEarnings = earnings.reduce((s: number, c: SalaryComponent) => s + compAmt(c), 0);
+  const totalDeductions = deductions.reduce((s: number, c: SalaryComponent) => s + compAmt(c), 0);
 
   return (
     <div ref={printRef} className="space-y-5">
-      {/* Header */}
       <div className="bg-gradient-brand rounded-2xl p-5 text-white shadow-glow">
         <div className="flex items-start justify-between">
           <div>
@@ -50,7 +57,6 @@ function PayslipModal({ record }: { record: PayrollRecord & { profile?: { full_n
         </div>
       </div>
 
-      {/* Employee Info */}
       <div className="grid grid-cols-2 gap-3 text-sm">
         {[
           { label: 'Employee', value: record.profile?.full_name },
@@ -67,13 +73,12 @@ function PayslipModal({ record }: { record: PayrollRecord & { profile?: { full_n
         ))}
       </div>
 
-      {/* Earnings */}
       {salary && (
         <>
           <div>
             <h3 className="text-sm font-semibold text-emerald-400 mb-2">Earnings</h3>
             <div className="space-y-1.5">
-              {earnings.map(comp => (
+              {earnings.map((comp: SalaryComponent) => (
                 <div key={comp.name} className="flex justify-between text-sm py-1.5 border-b border-surface">
                   <span className="text-secondary-c">{comp.name}</span>
                   <span className="font-medium text-primary-c">{formatCurrency(compAmt(comp))}</span>
@@ -89,7 +94,7 @@ function PayslipModal({ record }: { record: PayrollRecord & { profile?: { full_n
           <div>
             <h3 className="text-sm font-semibold text-red-400 mb-2">Deductions</h3>
             <div className="space-y-1.5">
-              {deductions.map(comp => (
+              {deductions.map((comp: SalaryComponent) => (
                 <div key={comp.name} className="flex justify-between text-sm py-1.5 border-b border-surface">
                   <span className="text-secondary-c">{comp.name}</span>
                   <span className="text-red-400">- {formatCurrency(compAmt(comp))}</span>
@@ -104,7 +109,6 @@ function PayslipModal({ record }: { record: PayrollRecord & { profile?: { full_n
         </>
       )}
 
-      {/* Net Pay */}
       <div className="flex justify-between items-center py-3 px-4 bg-brand-500/10 border border-brand-500/20 rounded-xl">
         <span className="font-semibold text-primary-c">Net Pay</span>
         <span className="text-xl font-display font-bold text-brand-400">{formatCurrency(record.net_pay)}</span>
@@ -119,24 +123,64 @@ function PayslipModal({ record }: { record: PayrollRecord & { profile?: { full_n
 
 export default function PayrollPage() {
   const { session } = useAuth();
-  const [, forceUpdate] = useState(0);
   const [generating, setGenerating] = useState(false);
-  const [viewSlip, setViewSlip] = useState<(PayrollRecord & { profile?: { full_name: string; department?: string | null; job_title?: string | null; avatar_url?: string | null; login_id: string } }) | null>(null);
+  const [viewSlip, setViewSlip] = useState<PayrollWithProfile | null>(null);
+  const [payrolls, setPayrolls] = useState<PayrollWithProfile[]>([]);
+  const [myPay, setMyPay] = useState<MyPay | null>(null);
+  const [loading, setLoading] = useState(true);
 
   const now = new Date();
   const [selMonth, setSelMonth] = useState(now.getMonth() + 1);
   const [selYear, setSelYear] = useState(now.getFullYear());
+  const isAdmin = session?.profile.role === 'admin';
 
-  useEffect(() => subscribe(() => forceUpdate(n => n + 1)), []);
+  const load = useCallback(async () => {
+    if (!session) return;
+    setLoading(true);
+    try {
+      if (isAdmin) {
+        const pr = await getPayrollRecords({ month: selMonth, year: selYear });
+        setPayrolls(pr as PayrollWithProfile[]);
+      } else {
+        const [pr, pay] = await Promise.all([
+          getPayrollRecords({ profileId: session.profile.id }),
+          getMyPay(session.profile.id),
+        ]);
+        setPayrolls(pr as PayrollWithProfile[]);
+        setMyPay(pay);
+      }
+    } finally { setLoading(false); }
+  }, [session, isAdmin, selMonth, selYear]);
+
+  useEffect(() => { load(); }, [load]);
 
   if (!session) return null;
-  const isAdmin = session.profile.role === 'admin';
+
+  async function handleGenerate() {
+    if (!session) return;
+    setGenerating(true);
+    try {
+      const count = await generatePayroll(selMonth, selYear, session.company.id);
+      if (count === 0) {
+        showToast('Payroll already generated or no employees with salary structures.', 'warning');
+      } else {
+        showToast(`Payroll generated for ${count} employees!`, 'success');
+        await load();
+      }
+    } catch (err: any) {
+      showToast(err.message ?? 'Failed to generate payroll', 'error');
+    } finally { setGenerating(false); }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <div className="w-8 h-8 border-2 border-brand-500 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
 
   if (!isAdmin) {
-    // Employee: My Pay + payslips
-    const myPay = mockDb.getMyPay(session.profile.id);
-    const payrolls = mockDb.getPayrollRecords(session.profile.id);
-
     return (
       <div className="space-y-5 animate-fade-in max-w-2xl">
         <h1 className="text-2xl font-display font-bold text-primary-c">My Pay</h1>
@@ -162,23 +206,20 @@ export default function PayrollPage() {
           </div>
         ) : (
           <div className="space-y-2">
-            {payrolls.map(r => {
-              const fullRecord = { ...r, profile: mockDb.getProfile(r.profile_id) as { full_name: string; department?: string | null; job_title?: string | null; avatar_url?: string | null; login_id: string } };
-              return (
-                <div key={r.id} className="card p-4 flex items-center justify-between hover:border-surface-400 transition-colors">
-                  <div>
-                    <p className="font-medium text-primary-c">{monthName(r.month)} {r.year}</p>
-                    <p className="text-xs text-muted-c">{r.payable_days}/{r.total_days} days · {r.status}</p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-base font-semibold text-emerald-400">{formatCurrency(r.net_pay)}</span>
-                    <button onClick={() => setViewSlip(fullRecord)} className="btn-secondary btn-sm">
-                      <FileText className="w-4 h-4" /> View
-                    </button>
-                  </div>
+            {payrolls.map(r => (
+              <div key={r.id} className="card p-4 flex items-center justify-between hover:border-surface-400 transition-colors">
+                <div>
+                  <p className="font-medium text-primary-c">{monthName(r.month)} {r.year}</p>
+                  <p className="text-xs text-muted-c">{r.payable_days}/{r.total_days} days · {r.status}</p>
                 </div>
-              );
-            })}
+                <div className="flex items-center gap-3">
+                  <span className="text-base font-semibold text-emerald-400">{formatCurrency(r.net_pay)}</span>
+                  <button onClick={() => setViewSlip(r)} className="btn-secondary btn-sm">
+                    <FileText className="w-4 h-4" /> View
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         )}
 
@@ -189,25 +230,9 @@ export default function PayrollPage() {
     );
   }
 
-  // Admin: Generate payroll
-  const profiles = mockDb.getProfiles();
-  const payrolls = mockDb.getPayrollRecords();
-  const filteredPayrolls = payrolls.filter(r => r.month === selMonth && r.year === selYear);
-  const alreadyGenerated = filteredPayrolls.length > 0;
-  const totalPayroll = filteredPayrolls.reduce((s, r) => s + r.net_pay, 0);
-
-  async function handleGenerate() {
-    setGenerating(true);
-    try {
-      const generated = mockDb.generatePayroll(selMonth, selYear, session!.profile.id);
-      if (generated.length === 0) {
-        showToast('Payroll already generated for this month.', 'warning');
-      } else {
-        showToast(`Payroll generated for ${generated.length} employees!`, 'success');
-      }
-    } finally { setGenerating(false); }
-  }
-
+  // Admin view
+  const alreadyGenerated = payrolls.length > 0;
+  const totalPayroll = payrolls.reduce((s, r) => s + r.net_pay, 0);
   const months = Array.from({ length: 12 }, (_, i) => ({ val: i + 1, label: monthName(i + 1) }));
   const years = [now.getFullYear() - 1, now.getFullYear()];
 
@@ -219,7 +244,6 @@ export default function PayrollPage() {
           <p className="text-sm text-secondary-c">Generate and manage monthly payroll</p>
         </div>
 
-        {/* Controls */}
         <div className="flex items-center gap-2 flex-wrap">
           <select value={selMonth} onChange={e => setSelMonth(Number(e.target.value))} className="input w-auto text-sm">
             {months.map(m => <option key={m.val} value={m.val}>{m.label}</option>)}
@@ -242,11 +266,10 @@ export default function PayrollPage() {
         </div>
       </div>
 
-      {/* Summary */}
       {alreadyGenerated && (
         <div className="grid grid-cols-3 gap-3">
           <div className="stat-card">
-            <p className="text-xl font-display font-bold text-primary-c">{filteredPayrolls.length}</p>
+            <p className="text-xl font-display font-bold text-primary-c">{payrolls.length}</p>
             <p className="text-xs text-muted-c">Employees Paid</p>
           </div>
           <div className="stat-card">
@@ -254,14 +277,13 @@ export default function PayrollPage() {
             <p className="text-xs text-muted-c">Total Payroll</p>
           </div>
           <div className="stat-card">
-            <p className="text-xl font-display font-bold text-brand-400">{formatCurrency(totalPayroll / filteredPayrolls.length)}</p>
+            <p className="text-xl font-display font-bold text-brand-400">{formatCurrency(totalPayroll / payrolls.length)}</p>
             <p className="text-xs text-muted-c">Avg Net Pay</p>
           </div>
         </div>
       )}
 
-      {/* Table */}
-      {filteredPayrolls.length > 0 ? (
+      {payrolls.length > 0 ? (
         <div className="table-wrap">
           <table className="table">
             <thead>
@@ -275,32 +297,28 @@ export default function PayrollPage() {
               </tr>
             </thead>
             <tbody>
-              {filteredPayrolls.map(r => {
-                const emp = profiles.find(p => p.id === r.profile_id);
-                const fullRecord = { ...r, profile: emp as { full_name: string; department?: string | null; job_title?: string | null; avatar_url?: string | null; login_id: string } };
-                return (
-                  <tr key={r.id}>
-                    <td>
-                      <div className="flex items-center gap-2">
-                        <img src={emp?.avatar_url ?? ''} alt={emp?.full_name} className="w-7 h-7 rounded-full" />
-                        <div>
-                          <p className="text-sm font-medium text-primary-c">{emp?.full_name}</p>
-                          <p className="text-xs text-muted-c">{emp?.department}</p>
-                        </div>
+              {payrolls.map(r => (
+                <tr key={r.id}>
+                  <td>
+                    <div className="flex items-center gap-2">
+                      <img src={r.profile?.avatar_url ?? ''} alt={r.profile?.full_name} className="w-7 h-7 rounded-full" />
+                      <div>
+                        <p className="text-sm font-medium text-primary-c">{r.profile?.full_name}</p>
+                        <p className="text-xs text-muted-c">{r.profile?.department}</p>
                       </div>
-                    </td>
-                    <td className="text-sm text-primary-c">{r.total_days}</td>
-                    <td className="text-sm text-primary-c">{r.payable_days}</td>
-                    <td className="text-sm font-semibold text-emerald-400">{formatCurrency(r.net_pay)}</td>
-                    <td><span className="badge badge-success capitalize">{r.status}</span></td>
-                    <td>
-                      <button onClick={() => setViewSlip(fullRecord)} className="btn-ghost btn-sm text-brand-400 hover:text-brand-300">
-                        <FileText className="w-4 h-4" />
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
+                    </div>
+                  </td>
+                  <td className="text-sm text-primary-c">{r.total_days}</td>
+                  <td className="text-sm text-primary-c">{r.payable_days}</td>
+                  <td className="text-sm font-semibold text-emerald-400">{formatCurrency(r.net_pay)}</td>
+                  <td><span className="badge badge-success capitalize">{r.status}</span></td>
+                  <td>
+                    <button onClick={() => setViewSlip(r)} className="btn-ghost btn-sm text-brand-400 hover:text-brand-300">
+                      <FileText className="w-4 h-4" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

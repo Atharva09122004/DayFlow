@@ -1,30 +1,36 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Calendar, Plus, Search, X, Check, XCircle, Upload } from 'lucide-react';
 import { DayPicker } from 'react-day-picker';
 import 'react-day-picker/dist/style.css';
 import { useAuth } from '@/contexts/AuthContext';
-import mockDb from '@/lib/mockData';
-import { subscribe } from '@/lib/mockData';
+import {
+  getTimeOffBalances, getTimeOffRequests, createTimeOffRequest, reviewTimeOffRequest,
+} from '@/lib/db';
 import { formatDate } from '@/lib/utils';
 import Modal from '@/components/ui/Modal';
 import { showToast } from '@/components/ui/Toast';
-import type { TimeOffType, TimeOffRequest } from '@/types/database';
+import type { TimeOffType, TimeOffRequest, TimeOffBalance, Profile } from '@/types/database';
 
 type AdminTab = 'pending' | 'all';
 
+type RequestWithProfile = TimeOffRequest & {
+  profile?: Pick<Profile, 'full_name' | 'avatar_url' | 'login_id'>;
+};
+
 function LeaveRequestModal({ onClose, onSubmit }: { onClose: () => void; onSubmit: () => void }) {
   const { session } = useAuth();
+  const [balances, setBalances] = useState<TimeOffBalance[]>([]);
   const [form, setForm] = useState<{ time_off_type: TimeOffType; start_date: string; end_date: string; remarks: string }>({
-    time_off_type: 'paid',
-    start_date: '',
-    end_date: '',
-    remarks: '',
+    time_off_type: 'paid', start_date: '', end_date: '', remarks: '',
   });
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
+  useEffect(() => {
+    if (session) getTimeOffBalances(session.profile.id).then(setBalances);
+  }, [session]);
+
   if (!session) return null;
-  const balances = mockDb.getTimeOffBalances(session.profile.id);
 
   function validate() {
     const e: Record<string, string> = {};
@@ -45,7 +51,7 @@ function LeaveRequestModal({ onClose, onSubmit }: { onClose: () => void; onSubmi
     if (Object.keys(errs).length) { setErrors(errs); return; }
     setLoading(true);
     try {
-      mockDb.createTimeOffRequest({
+      await createTimeOffRequest({
         profile_id: session!.profile.id,
         time_off_type: form.time_off_type,
         start_date: form.start_date,
@@ -56,6 +62,8 @@ function LeaveRequestModal({ onClose, onSubmit }: { onClose: () => void; onSubmi
       showToast('Leave request submitted!', 'success');
       onSubmit();
       onClose();
+    } catch (err: any) {
+      showToast(err.message ?? 'Failed to submit', 'error');
     } finally { setLoading(false); }
   }
 
@@ -70,17 +78,14 @@ function LeaveRequestModal({ onClose, onSubmit }: { onClose: () => void; onSubmi
         <div className="grid grid-cols-3 gap-2">
           {(['paid', 'sick', 'unpaid'] as TimeOffType[]).map(type => (
             <button
-              key={type}
-              type="button"
+              key={type} type="button"
               onClick={() => setForm(f => ({ ...f, time_off_type: type }))}
               className={`py-2 px-3 rounded-xl text-sm font-medium border transition-all capitalize ${
                 form.time_off_type === type
                   ? 'bg-brand-600 border-brand-500 text-white'
                   : 'border-surface text-secondary-c hover:border-brand-500/40'
               }`}
-            >
-              {type}
-            </button>
+            >{type}</button>
           ))}
         </div>
         {bal && (
@@ -131,7 +136,7 @@ function LeaveRequestModal({ onClose, onSubmit }: { onClose: () => void; onSubmi
   );
 }
 
-function ReviewModal({ request, onClose }: { request: TimeOffRequest & { profile?: { full_name: string; avatar_url?: string | null } }; onClose: () => void }) {
+function ReviewModal({ request, onClose }: { request: RequestWithProfile; onClose: () => void }) {
   const { session } = useAuth();
   const [comment, setComment] = useState('');
   const [loading, setLoading] = useState<'approve' | 'reject' | null>(null);
@@ -140,9 +145,11 @@ function ReviewModal({ request, onClose }: { request: TimeOffRequest & { profile
     if (!session) return;
     setLoading(action === 'approved' ? 'approve' : 'reject');
     try {
-      mockDb.reviewTimeOffRequest(request.id, action, session.profile.id, comment);
+      await reviewTimeOffRequest(request.id, action, session.profile.id, comment);
       showToast(`Leave ${action}!`, action === 'approved' ? 'success' : 'error');
       onClose();
+    } catch (err: any) {
+      showToast(err.message ?? 'Failed', 'error');
     } finally { setLoading(null); }
   }
 
@@ -176,18 +183,10 @@ function ReviewModal({ request, onClose }: { request: TimeOffRequest & { profile
         <textarea value={comment} onChange={e => setComment(e.target.value)} className="input resize-none" rows={2} placeholder="Message to employee..." />
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <button
-          onClick={() => handleReview('rejected')}
-          disabled={loading !== null}
-          className="btn-danger btn-md"
-        >
+        <button onClick={() => handleReview('rejected')} disabled={loading !== null} className="btn-danger btn-md">
           {loading === 'reject' ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <><XCircle className="w-4 h-4" /> Reject</>}
         </button>
-        <button
-          onClick={() => handleReview('approved')}
-          disabled={loading !== null}
-          className="btn-success btn-md"
-        >
+        <button onClick={() => handleReview('approved')} disabled={loading !== null} className="btn-success btn-md">
           {loading === 'approve' ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <><Check className="w-4 h-4" /> Approve</>}
         </button>
       </div>
@@ -197,21 +196,49 @@ function ReviewModal({ request, onClose }: { request: TimeOffRequest & { profile
 
 export default function TimeOffPage() {
   const { session } = useAuth();
-  const [, forceUpdate] = useState(0);
   const [showRequest, setShowRequest] = useState(false);
-  const [reviewReq, setReviewReq] = useState<(TimeOffRequest & { profile?: { full_name: string; avatar_url?: string | null } }) | null>(null);
+  const [reviewReq, setReviewReq] = useState<RequestWithProfile | null>(null);
   const [adminTab, setAdminTab] = useState<AdminTab>('pending');
   const [search, setSearch] = useState('');
+  const [requests, setRequests] = useState<RequestWithProfile[]>([]);
+  const [balances, setBalances] = useState<TimeOffBalance[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  useEffect(() => subscribe(() => forceUpdate(n => n + 1)), []);
+  const isAdmin = session?.profile.role === 'admin';
+
+  const load = useCallback(async () => {
+    if (!session) return;
+    setLoading(true);
+    try {
+      if (isAdmin) {
+        const reqs = await getTimeOffRequests();
+        setRequests(reqs as RequestWithProfile[]);
+      } else {
+        const [reqs, bals] = await Promise.all([
+          getTimeOffRequests({ profileId: session.profile.id }),
+          getTimeOffBalances(session.profile.id),
+        ]);
+        setRequests(reqs as RequestWithProfile[]);
+        setBalances(bals);
+      }
+    } finally { setLoading(false); }
+  }, [session, isAdmin]);
+
+  useEffect(() => { load(); }, [load]);
 
   if (!session) return null;
   const { profile } = session;
-  const isAdmin = profile.role === 'admin';
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <div className="w-8 h-8 border-2 border-brand-500 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
 
   if (isAdmin) {
-    const allRequests = mockDb.getTimeOffRequests();
-    const filtered = allRequests.filter(r => {
+    const filtered = requests.filter(r => {
       const matchTab = adminTab === 'pending' ? r.status === 'pending' : true;
       const matchSearch = (r.profile?.full_name ?? '').toLowerCase().includes(search.toLowerCase());
       return matchTab && matchSearch;
@@ -226,17 +253,15 @@ export default function TimeOffPage() {
           </div>
         </div>
 
-        {/* Tabs */}
         <div className="flex gap-2 items-center flex-wrap">
           {(['pending', 'all'] as AdminTab[]).map(t => (
             <button
-              key={t}
-              onClick={() => setAdminTab(t)}
+              key={t} onClick={() => setAdminTab(t)}
               className={`btn-sm px-4 py-2 rounded-xl text-sm font-medium capitalize transition-all ${
                 adminTab === t ? 'bg-brand-600 text-white shadow-glow-sm' : 'btn-secondary'
               }`}
             >
-              {t === 'pending' ? `Pending (${allRequests.filter(r => r.status === 'pending').length})` : 'All Requests'}
+              {t === 'pending' ? `Pending (${requests.filter(r => r.status === 'pending').length})` : 'All Requests'}
             </button>
           ))}
           <div className="relative ml-auto max-w-xs flex-1">
@@ -276,32 +301,26 @@ export default function TimeOffPage() {
                 </div>
                 {req.status === 'pending' && (
                   <button
-                    onClick={() => setReviewReq(req as typeof reviewReq)}
+                    onClick={() => setReviewReq(req)}
                     className="btn-secondary btn-sm flex-shrink-0"
-                  >
-                    Review
-                  </button>
+                  >Review</button>
                 )}
               </div>
             ))}
           </div>
         )}
 
-        <Modal isOpen={!!reviewReq} onClose={() => setReviewReq(null)} title="Review Leave Request" maxWidth="sm">
-          {reviewReq && <ReviewModal request={reviewReq} onClose={() => setReviewReq(null)} />}
+        <Modal isOpen={!!reviewReq} onClose={() => { setReviewReq(null); load(); }} title="Review Leave Request" maxWidth="sm">
+          {reviewReq && <ReviewModal request={reviewReq} onClose={() => { setReviewReq(null); load(); }} />}
         </Modal>
       </div>
     );
   }
 
   // Employee View
-  const balances = mockDb.getTimeOffBalances(profile.id);
-  const myRequests = mockDb.getTimeOffRequests(profile.id);
-
-  // Build calendar modifiers from requests
   const approvedDays: Date[] = [];
   const pendingDays: Date[] = [];
-  for (const req of myRequests) {
+  for (const req of requests) {
     const start = new Date(req.start_date + 'T12:00:00');
     const end = new Date(req.end_date + 'T12:00:00');
     for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
@@ -324,9 +343,12 @@ export default function TimeOffPage() {
         </button>
       </div>
 
-      {/* Balance Cards */}
       <div className="grid grid-cols-3 gap-3">
-        {balances.map(bal => {
+        {balances.length === 0 ? (
+          <div className="col-span-3 card p-6 text-center">
+            <p className="text-sm text-muted-c">No leave balances assigned yet. Contact your admin.</p>
+          </div>
+        ) : balances.map(bal => {
           const remaining = bal.allocated_days - bal.used_days;
           const pct = bal.allocated_days > 0 ? (remaining / bal.allocated_days) * 100 : 0;
           return (
@@ -346,7 +368,6 @@ export default function TimeOffPage() {
       </div>
 
       <div className="grid lg:grid-cols-2 gap-5">
-        {/* Calendar */}
         <div className="card p-5">
           <h2 className="text-sm font-medium text-secondary-c mb-4">Leave Calendar</h2>
           <DayPicker
@@ -364,17 +385,16 @@ export default function TimeOffPage() {
           </div>
         </div>
 
-        {/* My Requests */}
         <div className="card p-5">
           <h2 className="text-sm font-medium text-secondary-c mb-4">My Requests</h2>
-          {myRequests.length === 0 ? (
+          {requests.length === 0 ? (
             <div className="py-8 text-center">
               <Calendar className="w-8 h-8 text-muted-c mx-auto mb-2" />
               <p className="text-sm text-muted-c">No leave requests yet</p>
             </div>
           ) : (
             <div className="space-y-3 max-h-72 overflow-y-auto scrollbar-hide">
-              {myRequests.map(r => (
+              {requests.map(r => (
                 <div key={r.id} className="flex items-start gap-3">
                   <div className={`w-1 rounded-full self-stretch min-h-[40px] ${r.status === 'approved' ? 'bg-emerald-500' : r.status === 'rejected' ? 'bg-red-500' : 'bg-amber-500'}`} />
                   <div className="flex-1 min-w-0">
@@ -396,7 +416,7 @@ export default function TimeOffPage() {
       </div>
 
       <Modal isOpen={showRequest} onClose={() => setShowRequest(false)} title="Request Leave" maxWidth="sm">
-        <LeaveRequestModal onClose={() => setShowRequest(false)} onSubmit={() => {}} />
+        <LeaveRequestModal onClose={() => setShowRequest(false)} onSubmit={load} />
       </Modal>
     </div>
   );
