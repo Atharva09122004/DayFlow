@@ -4,6 +4,7 @@
 // =============================================================
 
 import { supabase } from './supabase';
+import { sendEmployeeCredentialsEmail, sendLeaveDecisionEmail } from './email';
 import type {
   Profile, Company, Attendance, TimeOffBalance, TimeOffRequest,
   SalaryStructure, SalaryComponent, PayrollRecord, Document,
@@ -28,7 +29,7 @@ export async function getProfile(id: string): Promise<Profile | null> {
     .from('profiles')
     .select('*')
     .eq('id', id)
-    .single();
+    .maybeSingle();
   if (error) return null;
   return data;
 }
@@ -47,6 +48,7 @@ export async function updateProfile(id: string, updates: Partial<Profile>): Prom
  *  2. auth.signUp() for new employee (replaces current session)
  *  3. Profile + leave balances created via SECURITY DEFINER RPC (bypasses RLS)
  *  4. Admin session restored via setSession()
+ *  5. Dispatch credentials email
  */
 export async function addEmployee(params: {
   fullName: string;
@@ -100,7 +102,23 @@ export async function addEmployee(params: {
     });
   }
 
-  // 5. Return the newly created profile
+  // 5. Fetch company name for email
+  const { data: comp } = await supabase
+    .from('companies')
+    .select('name')
+    .eq('id', params.companyId)
+    .maybeSingle();
+
+  // 6. Send credentials email
+  sendEmployeeCredentialsEmail({
+    toEmail: params.email,
+    employeeName: params.fullName,
+    loginId: params.loginId,
+    temporaryPassword: params.tempPassword,
+    companyName: comp?.name || 'DayFlow HRMS',
+  }).catch(err => console.warn('Failed to send credentials email:', err));
+
+  // 7. Return the newly created profile
   const { data: profile } = await supabase
     .from('profiles')
     .select('*')
@@ -303,6 +321,13 @@ export async function reviewTimeOffRequest(
   reviewedBy: string,
   comment: string
 ): Promise<void> {
+  // Fetch existing request with employee profile for email payload
+  const { data: req } = await supabase
+    .from('time_off_requests')
+    .select('*, profile:profiles!profile_id(full_name, email)')
+    .eq('id', id)
+    .maybeSingle();
+
   const { error } = await supabase
     .from('time_off_requests')
     .update({
@@ -313,6 +338,21 @@ export async function reviewTimeOffRequest(
     })
     .eq('id', id);
   if (error) throw error;
+
+  // Send leave decision email
+  if (req && (req as any).profile?.email) {
+    const profile = (req as any).profile;
+    sendLeaveDecisionEmail({
+      toEmail: profile.email,
+      employeeName: profile.full_name,
+      leaveType: req.time_off_type,
+      startDate: req.start_date,
+      endDate: req.end_date,
+      daysRequested: req.days_requested || 1,
+      status,
+      comment,
+    }).catch(err => console.warn('Failed to send leave decision email:', err));
+  }
 }
 
 // ---- SALARY / PAYROLL ----

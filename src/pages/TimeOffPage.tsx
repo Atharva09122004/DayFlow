@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Calendar, Plus, Search, X, Check, XCircle, Upload } from 'lucide-react';
-import { DayPicker } from 'react-day-picker';
-import 'react-day-picker/dist/style.css';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  Calendar as CalendarIcon, Plus, Search, X, Check, XCircle,
+  Upload, ChevronLeft, ChevronRight, Info, FileText
+} from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   getTimeOffBalances, getTimeOffRequests, createTimeOffRequest, reviewTimeOffRequest,
@@ -14,15 +15,42 @@ import type { TimeOffType, TimeOffRequest, TimeOffBalance, Profile } from '@/typ
 type AdminTab = 'pending' | 'all';
 
 type RequestWithProfile = TimeOffRequest & {
-  profile?: Pick<Profile, 'full_name' | 'avatar_url' | 'login_id'>;
+  profile?: Pick<Profile, 'full_name' | 'avatar_url' | 'login_id' | 'email'>;
 };
 
-function LeaveRequestModal({ onClose, onSubmit }: { onClose: () => void; onSubmit: () => void }) {
+// Standard Public Holidays for current year
+const PUBLIC_HOLIDAYS: { date: string; name: string }[] = [
+  { date: '2026-01-26', name: 'Republic Day' },
+  { date: '2026-03-25', name: 'Holi Festival' },
+  { date: '2026-04-14', name: 'Ambedkar Jayanti' },
+  { date: '2026-05-01', name: 'Labour Day' },
+  { date: '2026-08-15', name: 'Independence Day' },
+  { date: '2026-10-02', name: 'Gandhi Jayanti' },
+  { date: '2026-11-01', name: 'Diwali' },
+  { date: '2026-11-15', name: 'Bhai Dooj' },
+  { date: '2026-12-25', name: 'Christmas' },
+];
+
+/**
+ * Redesigned Time Off Request Modal matching Excalidraw mockup
+ */
+function LeaveRequestModal({
+  onClose, onSubmit, initialDate,
+}: { onClose: () => void; onSubmit: () => void; initialDate?: string }) {
   const { session } = useAuth();
   const [balances, setBalances] = useState<TimeOffBalance[]>([]);
-  const [form, setForm] = useState<{ time_off_type: TimeOffType; start_date: string; end_date: string; remarks: string }>({
-    time_off_type: 'paid', start_date: '', end_date: '', remarks: '',
+  const [form, setForm] = useState<{
+    time_off_type: TimeOffType;
+    start_date: string;
+    end_date: string;
+    remarks: string;
+  }>({
+    time_off_type: 'paid',
+    start_date: initialDate || new Date().toISOString().split('T')[0],
+    end_date: initialDate || new Date().toISOString().split('T')[0],
+    remarks: '',
   });
+  const [attachmentName, setAttachmentName] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -32,6 +60,19 @@ function LeaveRequestModal({ onClose, onSubmit }: { onClose: () => void; onSubmi
 
   if (!session) return null;
 
+  function getDays() {
+    if (!form.start_date || !form.end_date) return 0;
+    return Math.max(
+      0,
+      Math.round((new Date(form.end_date).getTime() - new Date(form.start_date).getTime()) / 86400000) + 1
+    );
+  }
+
+  const days = getDays();
+  const bal = balances.find(b => b.time_off_type === form.time_off_type);
+  const remaining = bal ? Math.max(0, bal.allocated_days - bal.used_days) : (form.time_off_type === 'paid' ? 12 : form.time_off_type === 'sick' ? 6 : 999);
+  const isExceeded = form.time_off_type !== 'unpaid' && (days > remaining || remaining === 0);
+
   function validate() {
     const e: Record<string, string> = {};
     if (!form.start_date) e.start_date = 'Required';
@@ -39,18 +80,10 @@ function LeaveRequestModal({ onClose, onSubmit }: { onClose: () => void; onSubmi
     if (form.end_date && form.start_date && form.end_date < form.start_date) {
       e.end_date = 'End date must be on or after start date';
     }
-    const daysReq = getDays();
-    const currentBal = balances.find(b => b.time_off_type === form.time_off_type);
-    const rem = currentBal ? Math.max(0, currentBal.allocated_days - currentBal.used_days) : 0;
-    if (form.time_off_type !== 'unpaid' && daysReq > rem) {
-      e.end_date = `Exceeds available balance (${rem} day${rem === 1 ? '' : 's'} remaining)`;
+    if (form.time_off_type !== 'unpaid' && days > remaining) {
+      e.end_date = `Exceeds available balance (${remaining} day${remaining === 1 ? '' : 's'} remaining)`;
     }
     return e;
-  }
-
-  function getDays() {
-    if (!form.start_date || !form.end_date) return 0;
-    return Math.max(0, Math.round((new Date(form.end_date).getTime() - new Date(form.start_date).getTime()) / 86400000) + 1);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -58,11 +91,8 @@ function LeaveRequestModal({ onClose, onSubmit }: { onClose: () => void; onSubmi
     const errs = validate();
     if (Object.keys(errs).length) { setErrors(errs); return; }
 
-    const daysReq = getDays();
-    const currentBal = balances.find(b => b.time_off_type === form.time_off_type);
-    const rem = currentBal ? Math.max(0, currentBal.allocated_days - currentBal.used_days) : 0;
-    if (form.time_off_type !== 'unpaid' && daysReq > rem) {
-      showToast(`Cannot request ${daysReq} days. You only have ${rem} ${form.time_off_type} day(s) left.`, 'error');
+    if (form.time_off_type !== 'unpaid' && days > remaining) {
+      showToast(`Cannot request ${days} days. You only have ${remaining} ${form.time_off_type} day(s) left.`, 'error');
       return;
     }
 
@@ -74,9 +104,9 @@ function LeaveRequestModal({ onClose, onSubmit }: { onClose: () => void; onSubmi
         start_date: form.start_date,
         end_date: form.end_date,
         remarks: form.remarks || null,
-        attachment_url: null,
+        attachment_url: attachmentName ? 'uploaded' : null,
       });
-      showToast('Leave request submitted!', 'success');
+      showToast('Leave request submitted successfully!', 'success');
       onSubmit();
       onClose();
     } catch (err: any) {
@@ -84,82 +114,133 @@ function LeaveRequestModal({ onClose, onSubmit }: { onClose: () => void; onSubmi
     } finally { setLoading(false); }
   }
 
-  const days = getDays();
-  const bal = balances.find(b => b.time_off_type === form.time_off_type);
-  const remaining = bal ? Math.max(0, bal.allocated_days - bal.used_days) : 0;
-  const isExceeded = form.time_off_type !== 'unpaid' && (days > remaining || remaining === 0);
-
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      {/* Employee Field (Read-only) */}
       <div>
-        <label className="label">Leave Type</label>
+        <label className="text-xs font-semibold uppercase tracking-wider text-muted-c">Employee</label>
+        <div className="mt-1 px-3.5 py-2.5 rounded-xl bg-surface-700/40 border border-surface text-primary-c font-medium text-sm flex items-center justify-between">
+          <span>{session.profile.full_name}</span>
+          <span className="text-xs text-muted-c font-mono">{session.profile.login_id}</span>
+        </div>
+      </div>
+
+      {/* Time off Type Selector */}
+      <div>
+        <div className="flex items-center justify-between mb-1.5">
+          <label className="text-xs font-semibold uppercase tracking-wider text-muted-c">Time off Type</label>
+          <span className={`text-xs font-medium ${remaining === 0 ? 'text-red-400' : 'text-emerald-400'}`}>
+            {remaining} days available
+          </span>
+        </div>
         <div className="grid grid-cols-3 gap-2">
-          {(['paid', 'sick', 'unpaid'] as TimeOffType[]).map(type => (
+          {[
+            { type: 'paid' as TimeOffType, label: 'Paid Time Off' },
+            { type: 'sick' as TimeOffType, label: 'Sick Leave' },
+            { type: 'unpaid' as TimeOffType, label: 'Unpaid Leaves' },
+          ].map(t => (
             <button
-              key={type} type="button"
-              onClick={() => {
-                setForm(f => ({ ...f, time_off_type: type }));
-                setErrors({});
-              }}
-              className={`py-2 px-3 rounded-xl text-sm font-medium border transition-all capitalize ${
-                form.time_off_type === type
-                  ? 'bg-brand-600 border-brand-500 text-white'
-                  : 'border-surface text-secondary-c hover:border-brand-500/40'
+              key={t.type}
+              type="button"
+              onClick={() => { setForm(f => ({ ...f, time_off_type: t.type })); setErrors({}); }}
+              className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all text-center ${
+                form.time_off_type === t.type
+                  ? 'bg-brand-600 border-brand-500 text-white shadow-glow-sm'
+                  : 'border-surface text-secondary-c hover:border-brand-500/40 hover:bg-surface-700/20'
               }`}
-            >{type}</button>
+            >
+              {t.label}
+            </button>
           ))}
         </div>
-        {bal && (
-          <p className="text-xs text-muted-c mt-1.5">
-            Balance: <span className={remaining === 0 ? 'text-red-400 font-bold' : 'text-emerald-400 font-medium'}>
-              {remaining} day{remaining === 1 ? '' : 's'} remaining
-            </span>
-          </p>
+      </div>
+
+      {/* Validity Period */}
+      <div>
+        <label className="text-xs font-semibold uppercase tracking-wider text-muted-c block mb-1.5">Validity Period</label>
+        <div className="grid grid-cols-2 gap-3 items-center">
+          <div>
+            <span className="text-[11px] text-muted-c block mb-1">From</span>
+            <input
+              type="date"
+              value={form.start_date}
+              onChange={e => setForm(f => ({ ...f, start_date: e.target.value }))}
+              className="input text-sm"
+              min={new Date().toISOString().split('T')[0]}
+            />
+            {errors.start_date && <p className="text-xs text-red-400 mt-1">{errors.start_date}</p>}
+          </div>
+          <div>
+            <span className="text-[11px] text-muted-c block mb-1">To</span>
+            <input
+              type="date"
+              value={form.end_date}
+              onChange={e => setForm(f => ({ ...f, end_date: e.target.value }))}
+              className="input text-sm"
+              min={form.start_date || new Date().toISOString().split('T')[0]}
+            />
+            {errors.end_date && <p className="text-xs text-red-400 mt-1">{errors.end_date}</p>}
+          </div>
+        </div>
+      </div>
+
+      {/* Allocation / Days Requested */}
+      <div className={`rounded-xl p-3 border flex items-center justify-between ${
+        isExceeded ? 'bg-red-500/10 border-red-500/30' : 'bg-brand-500/10 border-brand-500/20'
+      }`}>
+        <div>
+          <span className="text-xs text-muted-c block font-medium">Allocation</span>
+          <span className={`text-base font-bold font-mono ${isExceeded ? 'text-red-400' : 'text-brand-400'}`}>
+            {String(days).padStart(2, '0')}.00 Days
+          </span>
+        </div>
+        {isExceeded ? (
+          <span className="text-xs text-red-400 font-medium">⛔ Limit exceeded</span>
+        ) : (
+          <span className="text-xs text-muted-c">Remaining after: {remaining - days}d</span>
         )}
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="label">Start Date</label>
-          <input type="date" value={form.start_date} onChange={e => setForm(f => ({ ...f, start_date: e.target.value }))} className="input" min={new Date().toISOString().split('T')[0]} />
-          {errors.start_date && <p className="text-xs text-red-400 mt-1">{errors.start_date}</p>}
-        </div>
-        <div>
-          <label className="label">End Date</label>
-          <input type="date" value={form.end_date} onChange={e => setForm(f => ({ ...f, end_date: e.target.value }))} className="input" min={form.start_date || new Date().toISOString().split('T')[0]} />
-          {errors.end_date && <p className="text-xs text-red-400 mt-1">{errors.end_date}</p>}
-        </div>
-      </div>
-      {days > 0 && (
-        <div className={`border rounded-xl px-3 py-2 text-sm ${
-          isExceeded ? 'bg-red-500/10 border-red-500/30' : 'bg-brand-500/10 border-brand-500/20'
-        }`}>
-          <span className={`font-semibold ${isExceeded ? 'text-red-400' : 'text-brand-400'}`}>
-            {days} day{days !== 1 ? 's' : ''} requested
-          </span>
-          {isExceeded ? (
-            <span className="text-red-400 font-medium block text-xs mt-0.5">
-              ⛔ Exceeds remaining balance of {remaining} day(s). Request cannot be submitted.
-            </span>
-          ) : (
-            <span className="text-muted-c text-xs block mt-0.5">
-              Remaining after approval: {remaining - days} day(s)
-            </span>
-          )}
-        </div>
-      )}
+
+      {/* Attachment (for sick leave certificate) */}
       <div>
-        <label className="label">Remarks (optional)</label>
-        <textarea value={form.remarks} onChange={e => setForm(f => ({ ...f, remarks: e.target.value }))} className="input resize-none" rows={2} placeholder="Reason for leave..." />
+        <label className="text-xs font-semibold uppercase tracking-wider text-muted-c block mb-1.5">
+          Attachment {form.time_off_type === 'sick' ? '(Medical Certificate)' : '(Optional)'}
+        </label>
+        <label className="border-2 border-dashed border-surface hover:border-brand-500/40 rounded-xl p-3 flex items-center justify-center gap-2 cursor-pointer transition-colors text-xs text-secondary-c bg-surface-700/20">
+          <Upload className="w-4 h-4 text-brand-400" />
+          <span>{attachmentName || 'Click to upload document (PDF, PNG, JPG)'}</span>
+          <input
+            type="file"
+            accept=".pdf,.jpg,.jpeg,.png"
+            className="hidden"
+            onChange={e => {
+              if (e.target.files?.[0]) setAttachmentName(e.target.files[0].name);
+            }}
+          />
+        </label>
       </div>
-      {form.time_off_type === 'sick' && (
-        <div className="border-2 border-dashed border-surface rounded-xl p-4 flex flex-col items-center gap-2 cursor-pointer hover:border-brand-500/40 transition-colors">
-          <Upload className="w-5 h-5 text-muted-c" />
-          <p className="text-xs text-muted-c text-center">Upload medical certificate (optional)</p>
-          <input type="file" accept=".pdf,.jpg,.jpeg,.png" className="hidden" />
-        </div>
-      )}
-      <div className="flex gap-2 pt-1">
-        <button type="button" onClick={onClose} className="btn-secondary btn-md flex-1">Cancel</button>
+
+      {/* Remarks */}
+      <div>
+        <label className="text-xs font-semibold uppercase tracking-wider text-muted-c block mb-1.5">Remarks</label>
+        <textarea
+          value={form.remarks}
+          onChange={e => setForm(f => ({ ...f, remarks: e.target.value }))}
+          className="input text-sm resize-none"
+          rows={2}
+          placeholder="Reason for time off..."
+        />
+      </div>
+
+      {/* Action Buttons */}
+      <div className="flex gap-2 pt-2">
+        <button
+          type="button"
+          onClick={onClose}
+          className="btn-secondary btn-md flex-1"
+        >
+          Discard
+        </button>
         <button
           type="submit"
           disabled={loading || (days > 0 && isExceeded)}
@@ -169,13 +250,16 @@ function LeaveRequestModal({ onClose, onSubmit }: { onClose: () => void; onSubmi
               : 'btn-primary'
           }`}
         >
-          {loading ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : 'Submit Request'}
+          {loading ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : 'Submit'}
         </button>
       </div>
     </form>
   );
 }
 
+/**
+ * Review Leave Request Modal (Admin)
+ */
 function ReviewModal({ request, onClose }: { request: RequestWithProfile; onClose: () => void }) {
   const { session } = useAuth();
   const [comment, setComment] = useState('');
@@ -186,7 +270,7 @@ function ReviewModal({ request, onClose }: { request: RequestWithProfile; onClos
     setLoading(action === 'approved' ? 'approve' : 'reject');
     try {
       await reviewTimeOffRequest(request.id, action, session.profile.id, comment);
-      showToast(`Leave ${action}!`, action === 'approved' ? 'success' : 'error');
+      showToast(`Leave request ${action}!`, action === 'approved' ? 'success' : 'error');
       onClose();
     } catch (err: any) {
       showToast(err.message ?? 'Failed', 'error');
@@ -220,7 +304,13 @@ function ReviewModal({ request, onClose }: { request: RequestWithProfile; onClos
       )}
       <div>
         <label className="label">Review Comment (optional)</label>
-        <textarea value={comment} onChange={e => setComment(e.target.value)} className="input resize-none" rows={2} placeholder="Message to employee..." />
+        <textarea
+          value={comment}
+          onChange={e => setComment(e.target.value)}
+          className="input resize-none"
+          rows={2}
+          placeholder="Message to employee (will be included in email)..."
+        />
       </div>
       <div className="grid grid-cols-2 gap-2">
         <button onClick={() => handleReview('rejected')} disabled={loading !== null} className="btn-danger btn-md">
@@ -234,15 +324,120 @@ function ReviewModal({ request, onClose }: { request: RequestWithProfile; onClos
   );
 }
 
+/**
+ * 12-Month Year Calendar Grid Component for Employee View
+ */
+function YearCalendarView({
+  year,
+  requests,
+  onDateClick,
+}: {
+  year: number;
+  requests: TimeOffRequest[];
+  onDateClick: (dateStr: string) => void;
+}) {
+  const monthNames = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
+  ];
+
+  // Map dates to statuses
+  const dateStatusMap = useMemo(() => {
+    const map = new Map<string, { status: string; type: TimeOffType }>();
+    for (const req of requests) {
+      const start = new Date(req.start_date + 'T12:00:00');
+      const end = new Date(req.end_date + 'T12:00:00');
+      for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+        const iso = d.toISOString().split('T')[0];
+        map.set(iso, { status: req.status, type: req.time_off_type });
+      }
+    }
+    return map;
+  }, [requests]);
+
+  const holidayMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const h of PUBLIC_HOLIDAYS) {
+      map.set(h.date, h.name);
+    }
+    return map;
+  }, []);
+
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+      {monthNames.map((monthName, monthIndex) => {
+        const firstDayOfMonth = new Date(year, monthIndex, 1).getDay();
+        const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+        const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
+
+        return (
+          <div key={monthName} className="card p-3.5 bg-surface-800/60 border border-surface hover:border-surface-400 transition-colors">
+            <h3 className="text-xs font-bold text-primary-c mb-2 text-center tracking-wide">
+              {monthName} {year}
+            </h3>
+
+            {/* Weekday headers */}
+            <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-semibold text-muted-c mb-1">
+              <span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span>
+            </div>
+
+            {/* Days grid */}
+            <div className="grid grid-cols-7 gap-1 text-center text-xs">
+              {/* Empty leading padding */}
+              {Array.from({ length: firstDayOfMonth }).map((_, i) => (
+                <div key={`empty-${i}`} className="h-6 w-6" />
+              ))}
+
+              {days.map(dayNum => {
+                const dateStr = `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+                const leaveInfo = dateStatusMap.get(dateStr);
+                const holidayName = holidayMap.get(dateStr);
+                const isToday = new Date().toISOString().split('T')[0] === dateStr;
+
+                let dayClass = 'text-secondary-c hover:bg-surface-700/60';
+                if (holidayName) {
+                  dayClass = 'bg-rose-500/20 text-rose-300 font-bold border border-rose-500/30';
+                } else if (leaveInfo?.status === 'approved') {
+                  if (leaveInfo.type === 'paid') dayClass = 'bg-emerald-500 text-white font-bold shadow-sm';
+                  else if (leaveInfo.type === 'sick') dayClass = 'bg-amber-500 text-white font-bold shadow-sm';
+                  else dayClass = 'bg-purple-500 text-white font-bold shadow-sm';
+                } else if (leaveInfo?.status === 'pending') {
+                  dayClass = 'bg-brand-500/30 text-brand-300 font-bold border border-brand-500/40 animate-pulse';
+                } else if (isToday) {
+                  dayClass = 'border border-brand-400 font-bold text-brand-400';
+                }
+
+                return (
+                  <button
+                    key={dateStr}
+                    type="button"
+                    onClick={() => onDateClick(dateStr)}
+                    title={holidayName ? `Holiday: ${holidayName}` : leaveInfo ? `${leaveInfo.type} leave (${leaveInfo.status})` : `Click to request leave for ${dateStr}`}
+                    className={`h-6 w-6 rounded-md flex items-center justify-center text-[11px] mx-auto transition-all ${dayClass}`}
+                  >
+                    {dayNum}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function TimeOffPage() {
   const { session } = useAuth();
   const [showRequest, setShowRequest] = useState(false);
+  const [selectedInitialDate, setSelectedInitialDate] = useState<string | undefined>(undefined);
   const [reviewReq, setReviewReq] = useState<RequestWithProfile | null>(null);
   const [adminTab, setAdminTab] = useState<AdminTab>('pending');
   const [search, setSearch] = useState('');
   const [requests, setRequests] = useState<RequestWithProfile[]>([]);
   const [balances, setBalances] = useState<TimeOffBalance[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
 
   const isAdmin = session?.profile.role === 'admin';
 
@@ -267,7 +462,6 @@ export default function TimeOffPage() {
   useEffect(() => { load(); }, [load]);
 
   if (!session) return null;
-  const { profile } = session;
 
   if (loading) {
     return (
@@ -277,6 +471,7 @@ export default function TimeOffPage() {
     );
   }
 
+  // ================= ADMIN VIEW =================
   if (isAdmin) {
     const filtered = requests.filter(r => {
       const matchTab = adminTab === 'pending' ? r.status === 'pending' : true;
@@ -289,7 +484,7 @@ export default function TimeOffPage() {
         <div className="flex items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-display font-bold text-primary-c">Time Off</h1>
-            <p className="text-sm text-secondary-c">Review and manage leave requests</p>
+            <p className="text-sm text-secondary-c">Review and manage company leave requests</p>
           </div>
         </div>
 
@@ -306,14 +501,19 @@ export default function TimeOffPage() {
           ))}
           <div className="relative ml-auto max-w-xs flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-c" />
-            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search employee..." className="input pl-9 pr-8 text-sm" />
+            <input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search employee..."
+              className="input pl-9 pr-8 text-sm"
+            />
             {search && <button onClick={() => setSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-c"><X className="w-4 h-4" /></button>}
           </div>
         </div>
 
         {filtered.length === 0 ? (
           <div className="py-16 text-center card">
-            <Calendar className="w-10 h-10 text-muted-c mx-auto mb-3" />
+            <CalendarIcon className="w-10 h-10 text-muted-c mx-auto mb-3" />
             <p className="text-secondary-c">{adminTab === 'pending' ? 'No pending requests' : 'No requests found'}</p>
           </div>
         ) : (
@@ -331,7 +531,7 @@ export default function TimeOffPage() {
                     <p className="text-muted-c text-xs">to {formatDate(req.end_date)}</p>
                   </div>
                   <div className="hidden sm:block">
-                    <p className="text-xs text-muted-c">{req.remarks || 'No remarks'}</p>
+                    <p className="text-xs text-muted-c truncate">{req.remarks || 'No remarks'}</p>
                   </div>
                   <div className="flex items-center justify-end">
                     <span className={`badge ${req.status === 'approved' ? 'badge-success' : req.status === 'rejected' ? 'badge-danger' : 'badge-warning'} capitalize`}>
@@ -343,7 +543,9 @@ export default function TimeOffPage() {
                   <button
                     onClick={() => setReviewReq(req)}
                     className="btn-secondary btn-sm flex-shrink-0"
-                  >Review</button>
+                  >
+                    Review
+                  </button>
                 )}
               </div>
             ))}
@@ -357,106 +559,165 @@ export default function TimeOffPage() {
     );
   }
 
-  // Employee View
-  const approvedDays: Date[] = [];
-  const pendingDays: Date[] = [];
-  for (const req of requests) {
-    const start = new Date(req.start_date + 'T12:00:00');
-    const end = new Date(req.end_date + 'T12:00:00');
-    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-      if (req.status === 'approved') approvedDays.push(new Date(d));
-      else if (req.status === 'pending') pendingDays.push(new Date(d));
-    }
+  // ================= EMPLOYEE VIEW (EXACT EXCALIDRAW LAYOUT) =================
+  const paidBal = balances.find(b => b.time_off_type === 'paid');
+  const sickBal = balances.find(b => b.time_off_type === 'sick');
+  const paidRem = paidBal ? Math.max(0, paidBal.allocated_days - paidBal.used_days) : 12;
+  const sickRem = sickBal ? Math.max(0, sickBal.allocated_days - sickBal.used_days) : 6;
+
+  function handleOpenNewModal(initialDate?: string) {
+    setSelectedInitialDate(initialDate);
+    setShowRequest(true);
   }
 
-  const typeColors: Record<string, string> = { paid: 'bg-brand-500', sick: 'bg-amber-500', unpaid: 'bg-surface-400' };
-
   return (
-    <div className="space-y-5 animate-fade-in">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-display font-bold text-primary-c">Time Off</h1>
-          <p className="text-sm text-secondary-c">Manage your leave requests</p>
+    <div className="space-y-6 animate-fade-in">
+      {/* Subheader / Action Bar matching Mockup */}
+      <div className="flex items-center justify-between pb-2 border-b border-surface">
+        <div className="flex items-center gap-3">
+          <span className="px-3.5 py-1 rounded-lg bg-pink-500/15 border border-pink-500/30 text-pink-300 font-bold text-sm tracking-wide">
+            Time Off
+          </span>
+          <button
+            id="new-leave-btn"
+            onClick={() => handleOpenNewModal()}
+            className="px-5 py-1.5 rounded-lg bg-gradient-brand text-white font-bold text-sm shadow-glow-sm hover:opacity-90 transition-all flex items-center gap-1.5"
+          >
+            <Plus className="w-4 h-4" /> NEW
+          </button>
         </div>
-        <button id="request-leave-btn" onClick={() => setShowRequest(true)} className="btn-primary btn-md">
-          <Plus className="w-4 h-4" /> Request Leave
-        </button>
+
+        {/* Year Selector */}
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setSelectedYear(y => y - 1)}
+            className="p-1.5 rounded-lg bg-surface-700 hover:bg-surface-600 text-secondary-c transition-colors"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <span className="font-display font-bold text-primary-c text-base px-2">{selectedYear}</span>
+          <button
+            onClick={() => setSelectedYear(y => y + 1)}
+            className="p-1.5 rounded-lg bg-surface-700 hover:bg-surface-600 text-secondary-c transition-colors"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
-        {balances.length === 0 ? (
-          <div className="col-span-3 card p-6 text-center">
-            <p className="text-sm text-muted-c">No leave balances assigned yet. Contact your admin.</p>
+      {/* Top Balance Banner matching Mockup */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="card p-5 bg-gradient-to-br from-brand-900/40 to-surface-800 border-brand-500/30 shadow-card">
+          <p className="text-xs uppercase tracking-wider font-semibold text-brand-300">Paid time Off</p>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-3xl font-display font-bold text-primary-c">
+              {String(paidRem).padStart(2, '0')}
+            </span>
+            <span className="text-sm font-medium text-brand-200">Days Available</span>
           </div>
-        ) : balances.map(bal => {
-          const remaining = bal.allocated_days - bal.used_days;
-          const pct = bal.allocated_days > 0 ? (remaining / bal.allocated_days) * 100 : 0;
-          return (
-            <div key={bal.id} className="card p-4">
-              <div className="flex items-center gap-2 mb-3">
-                <div className={`w-2 h-2 rounded-full ${typeColors[bal.time_off_type]}`} />
-                <span className="text-xs font-medium text-secondary-c capitalize">{bal.time_off_type} Leave</span>
-              </div>
-              <p className="text-2xl font-display font-bold text-primary-c">{remaining}<span className="text-sm text-muted-c">/{bal.allocated_days}</span></p>
-              <p className="text-xs text-muted-c mt-0.5">days remaining</p>
-              <div className="mt-3 h-1 rounded-full bg-surface-600">
-                <div className={`h-full rounded-full ${typeColors[bal.time_off_type]} transition-all`} style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} />
-              </div>
-            </div>
-          );
-        })}
+          <p className="text-xs text-muted-c mt-1">Total allocated: {paidBal?.allocated_days ?? 12} days</p>
+        </div>
+
+        <div className="card p-5 bg-gradient-to-br from-amber-950/30 to-surface-800 border-amber-500/30 shadow-card">
+          <p className="text-xs uppercase tracking-wider font-semibold text-amber-300">Sick time off</p>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-3xl font-display font-bold text-primary-c">
+              {String(sickRem).padStart(2, '0')}
+            </span>
+            <span className="text-sm font-medium text-amber-200">Days Available</span>
+          </div>
+          <p className="text-xs text-muted-c mt-1">Total allocated: {sickBal?.allocated_days ?? 6} days</p>
+        </div>
       </div>
 
-      <div className="grid lg:grid-cols-2 gap-5">
-        <div className="card p-5">
-          <h2 className="text-sm font-medium text-secondary-c mb-4">Leave Calendar</h2>
-          <DayPicker
-            month={new Date()}
-            modifiers={{ approved: approvedDays, pending: pendingDays }}
-            modifiersClassNames={{
-              approved: '!bg-emerald-500/20 !text-emerald-400 rounded-lg',
-              pending: '!bg-amber-500/20 !text-amber-400 rounded-lg',
-            }}
-            className="w-full"
+      {/* 12-Month Year Calendar & Legend Grid */}
+      <div className="grid grid-cols-1 xl:grid-cols-4 gap-5 items-start">
+        {/* Main 12-Month Calendar Grid */}
+        <div className="xl:col-span-3">
+          <YearCalendarView
+            year={selectedYear}
+            requests={requests}
+            onDateClick={handleOpenNewModal}
           />
-          <div className="flex gap-4 mt-3 text-xs text-muted-c">
-            <div className="flex items-center gap-1.5"><div className="w-3 h-3 rounded bg-emerald-500/30" /> Approved</div>
-            <div className="flex items-center gap-1.5"><div className="w-3 h-3 rounded bg-amber-500/30" /> Pending</div>
-          </div>
         </div>
 
-        <div className="card p-5">
-          <h2 className="text-sm font-medium text-secondary-c mb-4">My Requests</h2>
-          {requests.length === 0 ? (
-            <div className="py-8 text-center">
-              <Calendar className="w-8 h-8 text-muted-c mx-auto mb-2" />
-              <p className="text-sm text-muted-c">No leave requests yet</p>
+        {/* Right Sidebar: Legend & Public Holidays List */}
+        <div className="space-y-4">
+          {/* Legend Box */}
+          <div className="card p-4 space-y-3 bg-surface-800/80 border border-surface">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-primary-c">Legend</h4>
+            <div className="space-y-2 text-xs">
+              <div className="flex items-center gap-2">
+                <div className="w-3.5 h-3.5 rounded bg-emerald-500 flex-shrink-0" />
+                <span className="text-secondary-c">Paid Leave (Approved)</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-3.5 h-3.5 rounded bg-amber-500 flex-shrink-0" />
+                <span className="text-secondary-c">Sick Leave (Approved)</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-3.5 h-3.5 rounded bg-brand-500/40 border border-brand-500/50 flex-shrink-0" />
+                <span className="text-secondary-c">Pending Request</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-3.5 h-3.5 rounded bg-rose-500/30 border border-rose-500/40 flex-shrink-0" />
+                <span className="text-secondary-c">Public Holiday</span>
+              </div>
             </div>
-          ) : (
-            <div className="space-y-3 max-h-72 overflow-y-auto scrollbar-hide">
-              {requests.map(r => (
-                <div key={r.id} className="flex items-start gap-3">
-                  <div className={`w-1 rounded-full self-stretch min-h-[40px] ${r.status === 'approved' ? 'bg-emerald-500' : r.status === 'rejected' ? 'bg-red-500' : 'bg-amber-500'}`} />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-medium text-primary-c capitalize">{r.time_off_type} Leave</span>
-                      <span className={`badge text-[11px] ${r.status === 'approved' ? 'badge-success' : r.status === 'rejected' ? 'badge-danger' : 'badge-warning'} capitalize`}>
-                        {r.status}
-                      </span>
-                    </div>
-                    <p className="text-xs text-muted-c">{formatDate(r.start_date)} – {formatDate(r.end_date)} · {r.days_requested}d</p>
-                    {r.remarks && <p className="text-xs text-secondary-c mt-0.5 truncate">{r.remarks}</p>}
-                    {r.review_comment && <p className="text-xs text-brand-400 mt-0.5">Review: {r.review_comment}</p>}
-                  </div>
+          </div>
+
+          {/* Public Holidays List */}
+          <div className="card p-4 space-y-3 bg-surface-800/80 border border-surface">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-primary-c flex items-center justify-between">
+              <span>Public Holidays</span>
+              <span className="text-[10px] text-muted-c">{selectedYear}</span>
+            </h4>
+            <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
+              {PUBLIC_HOLIDAYS.map(h => (
+                <div key={h.date} className="text-xs flex items-center justify-between py-1 border-b border-surface/50 last:border-0">
+                  <span className="text-primary-c font-medium truncate mr-2">{h.name}</span>
+                  <span className="text-muted-c font-mono text-[11px] flex-shrink-0">{formatDate(h.date)}</span>
                 </div>
               ))}
             </div>
-          )}
+          </div>
+
+          {/* My Recent Requests Summary */}
+          <div className="card p-4 space-y-3 bg-surface-800/80 border border-surface">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-primary-c">My Requests</h4>
+            {requests.length === 0 ? (
+              <p className="text-xs text-muted-c py-2">No leave requests submitted yet.</p>
+            ) : (
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {requests.slice(0, 5).map(r => (
+                  <div key={r.id} className="p-2 rounded-lg bg-surface-700/30 text-xs flex items-center justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-primary-c capitalize">{r.time_off_type} Leave</p>
+                      <p className="text-[11px] text-muted-c">{formatDate(r.start_date)} - {formatDate(r.end_date)}</p>
+                    </div>
+                    <span className={`badge text-[10px] ${r.status === 'approved' ? 'badge-success' : r.status === 'rejected' ? 'badge-danger' : 'badge-warning'} capitalize`}>
+                      {r.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      <Modal isOpen={showRequest} onClose={() => setShowRequest(false)} title="Request Leave" maxWidth="sm">
-        <LeaveRequestModal onClose={() => setShowRequest(false)} onSubmit={load} />
+      {/* Redesigned Request Modal */}
+      <Modal
+        isOpen={showRequest}
+        onClose={() => setShowRequest(false)}
+        title="Time off Type Request"
+        maxWidth="md"
+      >
+        <LeaveRequestModal
+          onClose={() => setShowRequest(false)}
+          onSubmit={load}
+          initialDate={selectedInitialDate}
+        />
       </Modal>
     </div>
   );
