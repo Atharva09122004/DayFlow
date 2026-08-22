@@ -36,7 +36,15 @@ function LeaveRequestModal({ onClose, onSubmit }: { onClose: () => void; onSubmi
     const e: Record<string, string> = {};
     if (!form.start_date) e.start_date = 'Required';
     if (!form.end_date) e.end_date = 'Required';
-    if (form.end_date && form.start_date && form.end_date < form.start_date) e.end_date = 'End must be after start';
+    if (form.end_date && form.start_date && form.end_date < form.start_date) {
+      e.end_date = 'End date must be on or after start date';
+    }
+    const daysReq = getDays();
+    const currentBal = balances.find(b => b.time_off_type === form.time_off_type);
+    const rem = currentBal ? Math.max(0, currentBal.allocated_days - currentBal.used_days) : 0;
+    if (form.time_off_type !== 'unpaid' && daysReq > rem) {
+      e.end_date = `Exceeds available balance (${rem} day${rem === 1 ? '' : 's'} remaining)`;
+    }
     return e;
   }
 
@@ -49,6 +57,15 @@ function LeaveRequestModal({ onClose, onSubmit }: { onClose: () => void; onSubmi
     e.preventDefault();
     const errs = validate();
     if (Object.keys(errs).length) { setErrors(errs); return; }
+
+    const daysReq = getDays();
+    const currentBal = balances.find(b => b.time_off_type === form.time_off_type);
+    const rem = currentBal ? Math.max(0, currentBal.allocated_days - currentBal.used_days) : 0;
+    if (form.time_off_type !== 'unpaid' && daysReq > rem) {
+      showToast(`Cannot request ${daysReq} days. You only have ${rem} ${form.time_off_type} day(s) left.`, 'error');
+      return;
+    }
+
     setLoading(true);
     try {
       await createTimeOffRequest({
@@ -69,7 +86,8 @@ function LeaveRequestModal({ onClose, onSubmit }: { onClose: () => void; onSubmi
 
   const days = getDays();
   const bal = balances.find(b => b.time_off_type === form.time_off_type);
-  const remaining = bal ? bal.allocated_days - bal.used_days : 0;
+  const remaining = bal ? Math.max(0, bal.allocated_days - bal.used_days) : 0;
+  const isExceeded = form.time_off_type !== 'unpaid' && (days > remaining || remaining === 0);
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
@@ -79,7 +97,10 @@ function LeaveRequestModal({ onClose, onSubmit }: { onClose: () => void; onSubmi
           {(['paid', 'sick', 'unpaid'] as TimeOffType[]).map(type => (
             <button
               key={type} type="button"
-              onClick={() => setForm(f => ({ ...f, time_off_type: type }))}
+              onClick={() => {
+                setForm(f => ({ ...f, time_off_type: type }));
+                setErrors({});
+              }}
               className={`py-2 px-3 rounded-xl text-sm font-medium border transition-all capitalize ${
                 form.time_off_type === type
                   ? 'bg-brand-600 border-brand-500 text-white'
@@ -90,7 +111,9 @@ function LeaveRequestModal({ onClose, onSubmit }: { onClose: () => void; onSubmi
         </div>
         {bal && (
           <p className="text-xs text-muted-c mt-1.5">
-            Balance: <span className="text-emerald-400 font-medium">{remaining} days</span> remaining
+            Balance: <span className={remaining === 0 ? 'text-red-400 font-bold' : 'text-emerald-400 font-medium'}>
+              {remaining} day{remaining === 1 ? '' : 's'} remaining
+            </span>
           </p>
         )}
       </div>
@@ -107,11 +130,20 @@ function LeaveRequestModal({ onClose, onSubmit }: { onClose: () => void; onSubmi
         </div>
       </div>
       {days > 0 && (
-        <div className="bg-brand-500/10 border border-brand-500/20 rounded-xl px-3 py-2 text-sm">
-          <span className="text-brand-400 font-semibold">{days} day{days !== 1 ? 's' : ''}</span>
-          <span className="text-muted-c"> will be requested</span>
-          {form.time_off_type !== 'unpaid' && remaining < days && (
-            <span className="text-amber-400 ml-2">⚠ Exceeds balance</span>
+        <div className={`border rounded-xl px-3 py-2 text-sm ${
+          isExceeded ? 'bg-red-500/10 border-red-500/30' : 'bg-brand-500/10 border-brand-500/20'
+        }`}>
+          <span className={`font-semibold ${isExceeded ? 'text-red-400' : 'text-brand-400'}`}>
+            {days} day{days !== 1 ? 's' : ''} requested
+          </span>
+          {isExceeded ? (
+            <span className="text-red-400 font-medium block text-xs mt-0.5">
+              ⛔ Exceeds remaining balance of {remaining} day(s). Request cannot be submitted.
+            </span>
+          ) : (
+            <span className="text-muted-c text-xs block mt-0.5">
+              Remaining after approval: {remaining - days} day(s)
+            </span>
           )}
         </div>
       )}
@@ -128,7 +160,15 @@ function LeaveRequestModal({ onClose, onSubmit }: { onClose: () => void; onSubmi
       )}
       <div className="flex gap-2 pt-1">
         <button type="button" onClick={onClose} className="btn-secondary btn-md flex-1">Cancel</button>
-        <button type="submit" disabled={loading} className="btn-primary btn-md flex-1">
+        <button
+          type="submit"
+          disabled={loading || (days > 0 && isExceeded)}
+          className={`btn-md flex-1 ${
+            isExceeded && days > 0
+              ? 'bg-surface-700 text-muted-c cursor-not-allowed opacity-60'
+              : 'btn-primary'
+          }`}
+        >
           {loading ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : 'Submit Request'}
         </button>
       </div>

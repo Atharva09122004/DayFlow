@@ -203,21 +203,63 @@ export async function getTimeOffRequests(params?: {
   companyId?: string;
   status?: string;
 }): Promise<(TimeOffRequest & { profile?: Pick<Profile, 'full_name' | 'avatar_url' | 'login_id'> })[]> {
-  let query = supabase
-    .from('time_off_requests')
-    .select('*, profile:profiles(full_name, avatar_url, login_id)')
-    .order('created_at', { ascending: false });
+  try {
+    // 1. Try fetching with explicit foreign key disambiguation
+    let query = supabase
+      .from('time_off_requests')
+      .select('*, profile:profiles!profile_id(full_name, avatar_url, login_id)')
+      .order('created_at', { ascending: false });
 
-  if (params?.profileId) {
-    query = query.eq('profile_id', params.profileId);
-  }
-  if (params?.status) {
-    query = query.eq('status', params.status);
-  }
+    if (params?.profileId) {
+      query = query.eq('profile_id', params.profileId);
+    }
+    if (params?.status) {
+      query = query.eq('status', params.status);
+    }
 
-  const { data, error } = await query;
-  if (error) return [];
-  return (data ?? []) as unknown as (TimeOffRequest & { profile?: Pick<Profile, 'full_name' | 'avatar_url' | 'login_id'> })[];
+    const { data, error } = await query;
+    if (!error && data) {
+      return data as unknown as (TimeOffRequest & { profile?: Pick<Profile, 'full_name' | 'avatar_url' | 'login_id'> })[];
+    }
+
+    // 2. Fallback: if embedding failed, query raw time_off_requests and fetch profiles separately
+    console.warn('time_off_requests join error, attempting fallback:', error?.message);
+    let fallbackQuery = supabase
+      .from('time_off_requests')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (params?.profileId) {
+      fallbackQuery = fallbackQuery.eq('profile_id', params.profileId);
+    }
+    if (params?.status) {
+      fallbackQuery = fallbackQuery.eq('status', params.status);
+    }
+
+    const { data: rawRequests, error: rawError } = await fallbackQuery;
+    if (rawError || !rawRequests) {
+      console.error('Failed to load time off requests:', rawError);
+      return [];
+    }
+
+    // Fetch profiles for the requests
+    const profileIds = Array.from(new Set(rawRequests.map(r => r.profile_id)));
+    if (profileIds.length === 0) return [];
+
+    const { data: profilesList } = await supabase
+      .from('profiles')
+      .select('id, full_name, avatar_url, login_id')
+      .in('id', profileIds);
+
+    const profileMap = new Map(profilesList?.map(p => [p.id, p]) ?? []);
+    return rawRequests.map(r => ({
+      ...r,
+      profile: profileMap.get(r.profile_id),
+    })) as (TimeOffRequest & { profile?: Pick<Profile, 'full_name' | 'avatar_url' | 'login_id'> })[];
+  } catch (err) {
+    console.error('getTimeOffRequests unexpected error:', err);
+    return [];
+  }
 }
 
 export async function createTimeOffRequest(params: {
@@ -228,8 +270,31 @@ export async function createTimeOffRequest(params: {
   remarks: string | null;
   attachment_url: string | null;
 }): Promise<void> {
-  const { error } = await supabase.from('time_off_requests').insert(params);
-  if (error) throw error;
+  // Validate remaining balance for non-unpaid leave types
+  if (params.time_off_type !== 'unpaid') {
+    const daysReq = Math.max(0, Math.round((new Date(params.end_date).getTime() - new Date(params.start_date).getTime()) / 86400000) + 1);
+    const balances = await getTimeOffBalances(params.profile_id);
+    const bal = balances.find(b => b.time_off_type === params.time_off_type);
+    const remaining = bal ? Math.max(0, bal.allocated_days - bal.used_days) : 0;
+
+    if (daysReq > remaining) {
+      throw new Error(`Requested ${daysReq} days exceeds your available ${params.time_off_type} leave balance (${remaining} days remaining).`);
+    }
+  }
+
+  const { error } = await supabase.from('time_off_requests').insert({
+    profile_id: params.profile_id,
+    time_off_type: params.time_off_type,
+    start_date: params.start_date,
+    end_date: params.end_date,
+    remarks: params.remarks,
+    attachment_url: params.attachment_url,
+    status: 'pending',
+  });
+  if (error) {
+    console.error('createTimeOffRequest error:', error);
+    throw error;
+  }
 }
 
 export async function reviewTimeOffRequest(

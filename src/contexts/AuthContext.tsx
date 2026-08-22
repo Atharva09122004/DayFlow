@@ -84,16 +84,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signIn = useCallback(async (loginId: string, password: string): Promise<{ error?: string }> => {
     setIsLoading(true);
     try {
-      // Resolve login_id → email
-      let email = loginId;
-      if (!loginId.includes('@')) {
-        const { data: profileRow } = await supabase
-          .from('profiles')
-          .select('email')
-          .eq('login_id', loginId.toUpperCase())
-          .maybeSingle();
-        if (!profileRow) return { error: 'Login ID not found. Check your credentials.' };
-        email = profileRow.email;
+      let email = loginId.trim();
+
+      // If user provided a Login ID (e.g. AC0002) instead of an email address
+      if (!email.includes('@')) {
+        const { data: resolvedEmail, error: rpcError } = await supabase.rpc('get_email_by_login_id', {
+          p_login_id: email.toUpperCase(),
+        });
+
+        if (resolvedEmail) {
+          email = resolvedEmail;
+        } else {
+          // Fallback query in case RPC is not yet created
+          const { data: profileRow } = await supabase
+            .from('profiles')
+            .select('email')
+            .eq('login_id', email.toUpperCase())
+            .maybeSingle();
+
+          if (!profileRow?.email) {
+            return { error: 'Login ID not found. Check your credentials.' };
+          }
+          email = profileRow.email;
+        }
       }
 
       const { error } = await supabase.auth.signInWithPassword({ email, password });
