@@ -10,6 +10,7 @@ import AttendancePage from '@/pages/AttendancePage';
 import TimeOffPage from '@/pages/TimeOffPage';
 import PayrollPage from '@/pages/PayrollPage';
 import AnalyticsPage from '@/pages/AnalyticsPage';
+import LandingPage from '@/pages/LandingPage';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -22,7 +23,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 function PublicRoute({ children }: { children: React.ReactNode }) {
   const { session, isLoading } = useAuth();
   if (isLoading) return <div className="min-h-screen flex items-center justify-center bg-surface-900"><LoadingSpinner size="lg" /></div>;
-  if (session) return <Navigate to="/" replace />;
+  if (session) return <Navigate to="/dashboard" replace />;
   return <>{children}</>;
 }
 
@@ -33,9 +34,11 @@ export default function App() {
       <Route path="/signin" element={<PublicRoute><SignInPage /></PublicRoute>} />
       <Route path="/signup"  element={<PublicRoute><SignUpPage /></PublicRoute>} />
 
+      <Route path="/" element={<LandingPage />} />
+
       {/* Protected */}
       <Route element={<ProtectedRoute><AppShell /></ProtectedRoute>}>
-        <Route index element={<DashboardPage />} />
+        <Route path="dashboard" element={<DashboardPage />} />
         <Route path="employees" element={<EmployeesPage />} />
         <Route path="employees/:id" element={<ProfilePage />} />
         <Route path="profile" element={<ProfilePage />} />
@@ -45,7 +48,7 @@ export default function App() {
         <Route path="analytics" element={<AnalyticsPage />} />
       </Route>
 
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>
   );
 }

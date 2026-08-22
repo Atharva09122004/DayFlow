@@ -12,7 +12,7 @@ import { ToastContainer } from '@/components/ui/Toast';
 import type { Notification } from '@/types/database';
 
 const navLinks = [
-  { to: '/',           icon: LayoutDashboard, label: 'Dashboard' },
+  { to: '/dashboard',  icon: LayoutDashboard, label: 'Dashboard' },
   { to: '/attendance', icon: Clock,           label: 'Attendance' },
   { to: '/time-off',   icon: Calendar,        label: 'Time Off' },
   { to: '/employees',  icon: Users,           label: 'Employees' },
@@ -182,7 +182,7 @@ export default function AppShell() {
   const allLinks = [...navLinks, ...(isAdmin ? adminLinks : [])];
 
   function NavLink({ to, icon: Icon, label }: { to: string; icon: typeof LayoutDashboard; label: string }) {
-    const active = to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
+    const active = to === '/dashboard' ? location.pathname === '/dashboard' : location.pathname.startsWith(to);
     return (
       <Link
         to={to}
@@ -201,7 +201,7 @@ export default function AppShell() {
       <header className="glass border-b border-surface sticky top-0 z-40">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center gap-4">
           {/* Logo */}
-          <Link to="/" className="flex items-center gap-2 flex-shrink-0">
+          <Link to="/dashboard" className="flex items-center gap-2 flex-shrink-0">
             <div className="w-8 h-8 rounded-xl bg-gradient-brand flex items-center justify-center shadow-glow-sm">
               <Zap className="w-4 h-4 text-white" />
             </div>
