@@ -156,7 +156,7 @@ export default function AttendancePage() {
     const absentCount = allRows.length - presentCount;
 
     return (
-      <div className="space-y-5 animate-fade-in">
+      <div className="space-y-8 animate-fade-in">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
             <h1 className="text-2xl font-display font-bold text-primary-c">Attendance</h1>
@@ -259,7 +259,7 @@ export default function AttendancePage() {
   });
 
   return (
-    <div className="space-y-5 animate-fade-in">
+    <div className="space-y-8 animate-fade-in">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-2xl font-display font-bold text-primary-c">My Attendance</h1>
@@ -268,7 +268,7 @@ export default function AttendancePage() {
         <CheckInOutButton profileId={profile.id} onRefresh={() => setRefreshKey(k => k + 1)} />
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
         {[
           { label: 'Days Present', value: presentDays, sub: `of ${workDays} work days`, color: 'text-emerald-400' },
           { label: 'Days Absent', value: workDays - presentDays, color: 'text-red-400' },

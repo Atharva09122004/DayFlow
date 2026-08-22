@@ -86,7 +86,7 @@ export default function DashboardPage() {
     const totalPayroll = payrollRecords.reduce((sum, r) => sum + r.net_pay, 0);
 
     return (
-      <div className="space-y-6 animate-fade-in">
+      <div className="space-y-10 animate-fade-in">
         <div>
           <h1 className="text-2xl font-display font-bold text-primary-c">
             Good {getGreeting()}, {profile.full_name.split(' ')[0]} 👋
@@ -96,22 +96,22 @@ export default function DashboardPage() {
           </p>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
           <StatCard icon={<Users className="w-5 h-5" />} color="brand" label="Total Employees" value={profiles.length} />
           <StatCard icon={<CheckCircle2 className="w-5 h-5" />} color="success" label="Present Today" value={presentToday} sub={`${absent} absent`} />
           <StatCard icon={<Calendar className="w-5 h-5" />} color="warning" label="Pending Leaves" value={pendingLeaves.length} />
           <StatCard icon={<DollarSign className="w-5 h-5" />} color="brand" label="Payroll This Month" value={totalPayroll > 0 ? formatCurrency(totalPayroll) : '—'} />
         </div>
 
-        <div className="grid lg:grid-cols-2 gap-6">
-          <div className="card p-5">
-            <div className="flex items-center justify-between mb-4">
+        <div className="grid lg:grid-cols-2 gap-8">
+          <div className="card p-6">
+            <div className="flex items-center justify-between mb-6">
               <h2 className="text-base font-semibold text-primary-c">Today's Status</h2>
               <Link to="/attendance" className="text-xs text-brand-400 hover:text-brand-300 flex items-center gap-1">
                 View all <ArrowRight className="w-3 h-3" />
               </Link>
             </div>
-            <div className="space-y-2">
+            <div className="space-y-3">
               {profiles.slice(0, 5).map(emp => {
                 const s = statusList.find(x => x.profile_id === emp.id);
                 return (
@@ -149,7 +149,7 @@ export default function DashboardPage() {
                 <p className="text-sm text-muted-c">All caught up!</p>
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-3">
                 {pendingLeaves.slice(0, 5).map(req => {
                   const emp = (req as any).profile;
                   return (
@@ -168,12 +168,12 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-6">
           {[
             { to: '/employees', icon: <Users className="w-5 h-5" />, label: 'Manage Employees', color: 'text-brand-400' },
             { to: '/attendance', icon: <Clock className="w-5 h-5" />, label: 'View Attendance', color: 'text-emerald-400' },
             { to: '/time-off', icon: <Calendar className="w-5 h-5" />, label: 'Review Leaves', color: 'text-amber-400' },
-            { to: '/payroll', icon: <DollarSign className="w-5 h-5" />, label: 'Run Payroll', color: 'text-purple-400' },
+            { to: '/payroll', icon: <DollarSign className="w-5 h-5" />, label: 'Run Payroll', color: 'text-brand-400' },
           ].map(item => (
             <Link key={item.to} to={item.to} className="card-hover p-4 flex flex-col gap-2">
               <div className={item.color}>{item.icon}</div>
@@ -190,7 +190,7 @@ export default function DashboardPage() {
   const totalWorkDays = getWorkDaysInMonth(year, month);
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-10 animate-fade-in">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-display font-bold text-primary-c">
@@ -209,22 +209,22 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
         <StatCard icon={<CheckCircle2 className="w-5 h-5" />} color="success" label={`Attendance (${monthName(month)})`} value={`${presentDays}/${totalWorkDays}`} sub="working days" />
         <StatCard icon={<Timer className="w-5 h-5" />} color="brand" label="Check-in Time" value={todayAtt?.check_in ? formatTime(todayAtt.check_in) : '—'} />
         <StatCard icon={<Calendar className="w-5 h-5" />} color="warning" label="PTO Remaining" value={`${getRemaining(balances, 'paid')}d`} sub="paid time off" />
         <StatCard icon={<DollarSign className="w-5 h-5" />} color="brand" label="Net Pay" value={myPay ? formatCurrency(myPay.net_pay) : '—'} sub={myPay?.wage_type} />
       </div>
 
-      <div className="grid lg:grid-cols-2 gap-6">
-        <div className="card p-5">
-          <div className="flex items-center justify-between mb-4">
+      <div className="grid lg:grid-cols-2 gap-8">
+        <div className="card p-6">
+          <div className="flex items-center justify-between mb-6">
             <h2 className="text-base font-semibold text-primary-c">Leave Balances</h2>
             <Link to="/time-off" className="text-xs text-brand-400 hover:text-brand-300 flex items-center gap-1">
               Request <ArrowRight className="w-3 h-3" />
             </Link>
           </div>
-          <div className="space-y-3">
+          <div className="space-y-4">
             {balances.length === 0 ? (
               <p className="text-sm text-muted-c text-center py-4">No leave balances assigned yet</p>
             ) : balances.map(bal => {
@@ -262,7 +262,7 @@ export default function DashboardPage() {
               <p className="text-sm text-muted-c">No leave requests yet</p>
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-3">
               {myRequests.slice(0, 4).map(r => (
                 <div key={r.id} className="flex items-center gap-3">
                   <div className={`w-1 h-8 rounded-full ${r.status === 'approved' ? 'bg-emerald-500' : r.status === 'rejected' ? 'bg-red-500' : 'bg-amber-500'}`} />
@@ -280,7 +280,7 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-6">
         {[
           { to: '/attendance', icon: <Clock className="w-5 h-5" />, label: 'Check In / Out', color: 'text-emerald-400' },
           { to: '/time-off', icon: <Calendar className="w-5 h-5" />, label: 'Request Leave', color: 'text-amber-400' },

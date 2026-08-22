@@ -40,7 +40,7 @@ function PayslipModal({ record }: { record: PayrollWithProfile }) {
 
   return (
     <div ref={printRef} className="space-y-5">
-      <div className="bg-gradient-brand rounded-2xl p-5 text-white shadow-glow">
+      <div className="bg-gradient-brand rounded-2xl p-6 text-white shadow-glow">
         <div className="flex items-start justify-between">
           <div>
             <div className="flex items-center gap-2 mb-2">
@@ -57,7 +57,7 @@ function PayslipModal({ record }: { record: PayrollWithProfile }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 text-sm">
+      <div className="grid grid-cols-2 gap-6 text-sm">
         {[
           { label: 'Employee', value: record.profile?.full_name },
           { label: 'Login ID', value: record.profile?.login_id },
@@ -66,7 +66,7 @@ function PayslipModal({ record }: { record: PayrollWithProfile }) {
           { label: 'Pay Period', value: `${monthName(record.month)} ${record.year}` },
           { label: 'Working Days', value: `${record.payable_days} / ${record.total_days}` },
         ].map(({ label, value }) => (
-          <div key={label} className="bg-surface-700/30 rounded-xl p-3">
+          <div key={label} className="bg-surface-700/30 rounded-xl p-4">
             <p className="text-xs text-muted-c mb-0.5">{label}</p>
             <p className="font-medium text-primary-c">{value}</p>
           </div>
@@ -182,7 +182,7 @@ export default function PayrollPage() {
 
   if (!isAdmin) {
     return (
-      <div className="space-y-5 animate-fade-in max-w-2xl">
+      <div className="space-y-8 animate-fade-in max-w-2xl">
         <h1 className="text-2xl font-display font-bold text-primary-c">My Pay</h1>
 
         {myPay ? (
@@ -207,7 +207,7 @@ export default function PayrollPage() {
         ) : (
           <div className="space-y-2">
             {payrolls.map(r => (
-              <div key={r.id} className="card p-4 flex items-center justify-between hover:border-surface-400 transition-colors">
+              <div key={r.id} className="card p-6 flex items-center justify-between hover:border-surface-400 transition-colors">
                 <div>
                   <p className="font-medium text-primary-c">{monthName(r.month)} {r.year}</p>
                   <p className="text-xs text-muted-c">{r.payable_days}/{r.total_days} days · {r.status}</p>
@@ -237,7 +237,7 @@ export default function PayrollPage() {
   const years = [now.getFullYear() - 1, now.getFullYear()];
 
   return (
-    <div className="space-y-5 animate-fade-in">
+    <div className="space-y-8 animate-fade-in">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-2xl font-display font-bold text-primary-c">Payroll</h1>
@@ -267,7 +267,7 @@ export default function PayrollPage() {
       </div>
 
       {alreadyGenerated && (
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-3 gap-6">
           <div className="stat-card">
             <p className="text-xl font-display font-bold text-primary-c">{payrolls.length}</p>
             <p className="text-xs text-muted-c">Employees Paid</p>

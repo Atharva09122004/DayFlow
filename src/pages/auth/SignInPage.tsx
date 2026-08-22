@@ -37,7 +37,7 @@ export default function SignInPage() {
       {/* Decorative blobs */}
       <div className="fixed inset-0 overflow-hidden pointer-events-none">
         <div className="absolute -top-40 -left-40 w-96 h-96 bg-brand-600/20 rounded-full blur-3xl" />
-        <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-purple-600/15 rounded-full blur-3xl" />
+        <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-brand-600/10 rounded-full blur-3xl" />
       </div>
 
       <div className="relative w-full max-w-sm">
@@ -51,10 +51,10 @@ export default function SignInPage() {
         </div>
 
         {/* Card */}
-        <div className="card p-6">
-          <h2 className="text-lg font-semibold text-primary-c mb-5">Sign In</h2>
+        <div className="card p-8">
+          <h2 className="text-lg font-semibold text-primary-c mb-8">Sign In</h2>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-6">
             <div>
               <label htmlFor="login-id" className="label">Login ID or Email</label>
               <input

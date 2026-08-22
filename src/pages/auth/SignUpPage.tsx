@@ -83,7 +83,7 @@ export default function SignUpPage() {
     <div className="min-h-screen bg-gradient-dark flex items-center justify-center p-4">
       <div className="fixed inset-0 overflow-hidden pointer-events-none">
         <div className="absolute -top-40 -right-40 w-96 h-96 bg-brand-600/20 rounded-full blur-3xl" />
-        <div className="absolute -bottom-40 -left-40 w-96 h-96 bg-purple-600/15 rounded-full blur-3xl" />
+        <div className="absolute -bottom-40 -left-40 w-96 h-96 bg-brand-600/10 rounded-full blur-3xl" />
       </div>
 
       <div className="relative w-full max-w-md">
@@ -95,8 +95,8 @@ export default function SignUpPage() {
           <p className="text-sm text-muted-c mt-1">Create your company account</p>
         </div>
 
-        <div className="card p-6">
-          <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="card p-8">
+          <form onSubmit={handleSubmit} className="space-y-6">
             {/* Company Info */}
             <div className="pb-4 border-b border-surface">
               <div className="flex items-center gap-2 mb-4">
@@ -117,7 +117,7 @@ export default function SignUpPage() {
                   <input id="logo-upload" type="file" accept="image/*" className="hidden" onChange={handleLogoChange} />
                 </label>
 
-                <div className="flex-1 space-y-3">
+                <div className="flex-1 space-y-4">
                   <div>
                     <label htmlFor="company-name" className="label">Company Name</label>
                     <input
@@ -131,7 +131,7 @@ export default function SignUpPage() {
                     {errors.companyName && <p className="text-xs text-red-400 mt-1">{errors.companyName}</p>}
                   </div>
 
-                  <div className="flex gap-3">
+                  <div className="flex gap-4">
                     <div>
                       <label className="label">Prefix</label>
                       <div className="input text-center font-mono font-bold text-brand-400 tracking-widest w-16">
@@ -150,14 +150,14 @@ export default function SignUpPage() {
             {/* Admin Info */}
             <div>
               <p className="text-sm font-medium text-secondary-c mb-3">Admin Account</p>
-              <div className="space-y-3">
+              <div className="space-y-4">
                 <div>
                   <label htmlFor="admin-name" className="label">Full Name</label>
                   <input id="admin-name" type="text" value={adminName} onChange={e => setAdminName(e.target.value)} placeholder="Alex Rivera" className="input" />
                   {errors.adminName && <p className="text-xs text-red-400 mt-1">{errors.adminName}</p>}
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label htmlFor="signup-email" className="label">Email</label>
                     <input id="signup-email" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@company.com" className="input" />
@@ -169,7 +169,7 @@ export default function SignUpPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label htmlFor="signup-password" className="label">Password</label>
                     <div className="relative">

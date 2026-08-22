@@ -96,18 +96,18 @@ export default function AnalyticsPage() {
   }
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-10 animate-fade-in">
       <div>
         <h1 className="text-2xl font-display font-bold text-primary-c">Analytics</h1>
         <p className="text-sm text-secondary-c">{monthName(month)} {year} · Company Overview</p>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
         {[
           { label: 'Total Employees', value: totalEmployees, color: 'text-brand-400', icon: '👥' },
           { label: 'Avg Attendance', value: `${avgAttendance}%`, color: 'text-emerald-400', icon: '✅' },
           { label: 'Pending Leaves', value: pendingLeaves, color: 'text-amber-400', icon: '📋' },
-          { label: 'Payroll This Month', value: totalPayrollExpense > 0 ? formatCurrency(totalPayrollExpense) : '—', color: 'text-purple-400', icon: '💰' },
+          { label: 'Payroll This Month', value: totalPayrollExpense > 0 ? formatCurrency(totalPayrollExpense) : '—', color: 'text-brand-400', icon: '💰' },
         ].map(s => (
           <div key={s.label} className="stat-card flex flex-col gap-1">
             <div className="text-2xl">{s.icon}</div>
@@ -117,9 +117,9 @@ export default function AnalyticsPage() {
         ))}
       </div>
 
-      <div className="grid lg:grid-cols-2 gap-5">
-        <div className="card p-5">
-          <div className="flex items-center gap-2 mb-4">
+      <div className="grid lg:grid-cols-2 gap-8">
+        <div className="card p-6">
+          <div className="flex items-center gap-2 mb-6">
             <TrendingUp className="w-4 h-4 text-brand-400" />
             <h2 className="text-sm font-semibold text-primary-c">Attendance Rate — {monthName(month)}</h2>
           </div>
@@ -140,8 +140,8 @@ export default function AnalyticsPage() {
           )}
         </div>
 
-        <div className="card p-5">
-          <h2 className="text-sm font-semibold text-primary-c mb-4">Time Off Usage by Type</h2>
+        <div className="card p-6">
+          <h2 className="text-sm font-semibold text-primary-c mb-6">Time Off Usage by Type</h2>
           {timeOffStats.every(s => s.value === 0) ? (
             <div className="h-[220px] flex items-center justify-center">
               <p className="text-sm text-muted-c">No approved leaves yet</p>
@@ -159,8 +159,8 @@ export default function AnalyticsPage() {
           )}
         </div>
 
-        <div className="card p-5">
-          <h2 className="text-sm font-semibold text-primary-c mb-4">Headcount by Department</h2>
+        <div className="card p-6">
+          <h2 className="text-sm font-semibold text-primary-c mb-6">Headcount by Department</h2>
           {headcountStats.length === 0 ? (
             <div className="h-[220px] flex items-center justify-center">
               <p className="text-sm text-muted-c">No employees yet</p>
@@ -178,8 +178,8 @@ export default function AnalyticsPage() {
           )}
         </div>
 
-        <div className="card p-5">
-          <h2 className="text-sm font-semibold text-primary-c mb-4">Payroll Trend (Last 6 Months)</h2>
+        <div className="card p-6">
+          <h2 className="text-sm font-semibold text-primary-c mb-6">Payroll Trend (Last 6 Months)</h2>
           <ResponsiveContainer width="100%" height={220}>
             <AreaChart data={payrollTrend} margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
               <defs>

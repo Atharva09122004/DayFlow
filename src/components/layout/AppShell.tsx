@@ -15,11 +15,11 @@ const navLinks = [
   { to: '/',           icon: LayoutDashboard, label: 'Dashboard' },
   { to: '/attendance', icon: Clock,           label: 'Attendance' },
   { to: '/time-off',   icon: Calendar,        label: 'Time Off' },
+  { to: '/employees',  icon: Users,           label: 'Employees' },
   { to: '/payroll',    icon: DollarSign,      label: 'Payroll' },
 ];
 
 const adminLinks = [
-  { to: '/employees',  icon: Users,    label: 'Employees' },
   { to: '/analytics',  icon: BarChart3, label: 'Analytics' },
 ];
 
@@ -199,7 +199,7 @@ export default function AppShell() {
     <div className="min-h-screen bg-gradient-dark flex flex-col">
       {/* Top Navbar */}
       <header className="glass border-b border-surface sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-4 h-14 flex items-center gap-4">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center gap-4">
           {/* Logo */}
           <Link to="/" className="flex items-center gap-2 flex-shrink-0">
             <div className="w-8 h-8 rounded-xl bg-gradient-brand flex items-center justify-center shadow-glow-sm">
@@ -241,7 +241,7 @@ export default function AppShell() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-7xl mx-auto w-full px-4 py-6">
+      <main className="flex-1 max-w-6xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-10">
         <Outlet />
       </main>
 

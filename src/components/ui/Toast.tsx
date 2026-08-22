@@ -33,14 +33,14 @@ const icons = {
   success: <CheckCircle2 className="w-4 h-4 text-emerald-400" />,
   error:   <AlertCircle  className="w-4 h-4 text-red-400" />,
   warning: <AlertTriangle className="w-4 h-4 text-amber-400" />,
-  info:    <Info          className="w-4 h-4 text-blue-400" />,
+  info:    <Info          className="w-4 h-4 text-zinc-400" />,
 };
 
 const styles: Record<ToastType, string> = {
   success: 'border-emerald-500/30 bg-emerald-500/10',
   error:   'border-red-500/30 bg-red-500/10',
   warning: 'border-amber-500/30 bg-amber-500/10',
-  info:    'border-blue-500/30 bg-blue-500/10',
+  info:    'border-zinc-500/30 bg-zinc-500/10',
 };
 
 export function ToastContainer() {

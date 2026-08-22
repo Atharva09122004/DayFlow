@@ -298,7 +298,7 @@ export default function ProfilePage() {
   const tabs: { id: Tab; label: string; icon: React.ReactNode; show: boolean }[] = [
     { id: 'personal', label: 'Personal', icon: <User className="w-4 h-4" />, show: true },
     { id: 'private',  label: 'Private Info', icon: <Lock className="w-4 h-4" />, show: isOwnProfile || isAdmin },
-    { id: 'salary',   label: showSalaryTab ? 'Salary Info' : 'My Pay', icon: <DollarSign className="w-4 h-4" />, show: true },
+    { id: 'salary',   label: showSalaryTab ? 'Salary Info' : 'My Pay', icon: <DollarSign className="w-4 h-4" />, show: isOwnProfile || isAdmin },
   ];
 
   return (

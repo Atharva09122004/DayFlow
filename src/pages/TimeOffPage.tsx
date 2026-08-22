@@ -115,7 +115,7 @@ function LeaveRequestModal({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={handleSubmit} className="space-y-6">
       {/* Employee Field (Read-only) */}
       <div>
         <label className="text-xs font-semibold uppercase tracking-wider text-muted-c">Employee</label>
@@ -278,7 +278,7 @@ function ReviewModal({ request, onClose }: { request: RequestWithProfile; onClos
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <div className="flex items-center gap-3">
         <img src={request.profile?.avatar_url ?? ''} alt={request.profile?.full_name} className="w-10 h-10 rounded-full" />
         <div>
@@ -364,14 +364,14 @@ function YearCalendarView({
   }, []);
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
       {monthNames.map((monthName, monthIndex) => {
         const firstDayOfMonth = new Date(year, monthIndex, 1).getDay();
         const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
         const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
 
         return (
-          <div key={monthName} className="card p-3.5 bg-surface-800/60 border border-surface hover:border-surface-400 transition-colors">
+          <div key={monthName} className="card p-5 bg-surface-800/60 border border-surface hover:border-surface-400 transition-colors">
             <h3 className="text-xs font-bold text-primary-c mb-2 text-center tracking-wide">
               {monthName} {year}
             </h3>
@@ -400,7 +400,7 @@ function YearCalendarView({
                 } else if (leaveInfo?.status === 'approved') {
                   if (leaveInfo.type === 'paid') dayClass = 'bg-emerald-500 text-white font-bold shadow-sm';
                   else if (leaveInfo.type === 'sick') dayClass = 'bg-amber-500 text-white font-bold shadow-sm';
-                  else dayClass = 'bg-purple-500 text-white font-bold shadow-sm';
+                  else dayClass = 'bg-brand-600 text-white font-bold shadow-sm';
                 } else if (leaveInfo?.status === 'pending') {
                   dayClass = 'bg-brand-500/30 text-brand-300 font-bold border border-brand-500/40 animate-pulse';
                 } else if (isToday) {
@@ -480,7 +480,7 @@ export default function TimeOffPage() {
     });
 
     return (
-      <div className="space-y-5 animate-fade-in">
+      <div className="space-y-8 animate-fade-in">
         <div className="flex items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-display font-bold text-primary-c">Time Off</h1>
@@ -519,7 +519,7 @@ export default function TimeOffPage() {
         ) : (
           <div className="space-y-2">
             {filtered.map(req => (
-              <div key={req.id} className="card p-4 flex items-center gap-4 hover:border-surface-400 transition-colors">
+              <div key={req.id} className="card p-6 flex items-center gap-4 hover:border-surface-400 transition-colors">
                 <img src={req.profile?.avatar_url ?? ''} alt={req.profile?.full_name} className="w-10 h-10 rounded-full flex-shrink-0" />
                 <div className="flex-1 min-w-0 grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <div>
@@ -571,7 +571,7 @@ export default function TimeOffPage() {
   }
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-10 animate-fade-in">
       {/* Subheader / Action Bar matching Mockup */}
       <div className="flex items-center justify-between pb-2 border-b border-surface">
         <div className="flex items-center gap-3">
@@ -606,8 +606,8 @@ export default function TimeOffPage() {
       </div>
 
       {/* Top Balance Banner matching Mockup */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="card p-5 bg-gradient-to-br from-brand-900/40 to-surface-800 border-brand-500/30 shadow-card">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="card p-6 bg-gradient-to-br from-brand-900/40 to-surface-800 border-brand-500/30 shadow-card">
           <p className="text-xs uppercase tracking-wider font-semibold text-brand-300">Paid time Off</p>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-3xl font-display font-bold text-primary-c">
@@ -618,7 +618,7 @@ export default function TimeOffPage() {
           <p className="text-xs text-muted-c mt-1">Total allocated: {paidBal?.allocated_days ?? 12} days</p>
         </div>
 
-        <div className="card p-5 bg-gradient-to-br from-amber-950/30 to-surface-800 border-amber-500/30 shadow-card">
+        <div className="card p-6 bg-gradient-to-br from-amber-950/30 to-surface-800 border-amber-500/30 shadow-card">
           <p className="text-xs uppercase tracking-wider font-semibold text-amber-300">Sick time off</p>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-3xl font-display font-bold text-primary-c">
@@ -631,7 +631,7 @@ export default function TimeOffPage() {
       </div>
 
       {/* 12-Month Year Calendar & Legend Grid */}
-      <div className="grid grid-cols-1 xl:grid-cols-4 gap-5 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-4 gap-8 items-start">
         {/* Main 12-Month Calendar Grid */}
         <div className="xl:col-span-3">
           <YearCalendarView
@@ -642,9 +642,9 @@ export default function TimeOffPage() {
         </div>
 
         {/* Right Sidebar: Legend & Public Holidays List */}
-        <div className="space-y-4">
+        <div className="space-y-6">
           {/* Legend Box */}
-          <div className="card p-4 space-y-3 bg-surface-800/80 border border-surface">
+          <div className="card p-6 space-y-4 bg-surface-800/80 border border-surface">
             <h4 className="text-xs font-bold uppercase tracking-wider text-primary-c">Legend</h4>
             <div className="space-y-2 text-xs">
               <div className="flex items-center gap-2">
@@ -667,7 +667,7 @@ export default function TimeOffPage() {
           </div>
 
           {/* Public Holidays List */}
-          <div className="card p-4 space-y-3 bg-surface-800/80 border border-surface">
+          <div className="card p-6 space-y-4 bg-surface-800/80 border border-surface">
             <h4 className="text-xs font-bold uppercase tracking-wider text-primary-c flex items-center justify-between">
               <span>Public Holidays</span>
               <span className="text-[10px] text-muted-c">{selectedYear}</span>
@@ -683,7 +683,7 @@ export default function TimeOffPage() {
           </div>
 
           {/* My Recent Requests Summary */}
-          <div className="card p-4 space-y-3 bg-surface-800/80 border border-surface">
+          <div className="card p-6 space-y-4 bg-surface-800/80 border border-surface">
             <h4 className="text-xs font-bold uppercase tracking-wider text-primary-c">My Requests</h4>
             {requests.length === 0 ? (
               <p className="text-xs text-muted-c py-2">No leave requests submitted yet.</p>

@@ -107,8 +107,8 @@ function AddEmployeeModal({
   const departments = ['Engineering', 'Design', 'Marketing', 'Sales', 'Human Resources', 'Finance', 'Operations', 'Customer Success'];
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="grid grid-cols-2 gap-3">
+    <form onSubmit={handleSubmit} className="space-y-6">
+      <div className="grid grid-cols-2 gap-4">
         <div className="col-span-2">
           <label className="label">Full Name *</label>
           <input value={form.fullName} onChange={e => handleChange('fullName', e.target.value)} className="input" placeholder="Priya Sharma" />
@@ -185,14 +185,8 @@ export default function EmployeesPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  if (!session || session.profile.role !== 'admin') {
-    return (
-      <div className="flex flex-col items-center justify-center py-20 text-center">
-        <Users className="w-12 h-12 text-muted-c mb-4" />
-        <p className="text-secondary-c">This module is for admins only.</p>
-      </div>
-    );
-  }
+  if (!session) return null;
+  const isAdmin = session.profile.role === 'admin';
 
   const filtered = profiles.filter(p =>
     p.full_name.toLowerCase().includes(search.toLowerCase()) ||
@@ -208,19 +202,21 @@ export default function EmployeesPage() {
   }, {});
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-8 animate-fade-in">
       <div className="flex items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-display font-bold text-primary-c">Employees</h1>
           <p className="text-sm text-secondary-c">{profiles.length} team members</p>
         </div>
-        <button
-          id="add-employee-btn"
-          onClick={() => setShowAdd(true)}
-          className="btn-primary btn-md"
-        >
-          <Plus className="w-4 h-4" /> Add Employee
-        </button>
+        {isAdmin && (
+          <button
+            id="add-employee-btn"
+            onClick={() => setShowAdd(true)}
+            className="btn-primary btn-md"
+          >
+            <Plus className="w-4 h-4" /> Add Employee
+          </button>
+        )}
       </div>
 
       <div className="relative max-w-sm">
@@ -251,7 +247,7 @@ export default function EmployeesPage() {
         Object.entries(deptGroups).map(([dept, emps]) => (
           <div key={dept}>
             <h2 className="text-sm font-medium text-muted-c mb-3 uppercase tracking-wider">{dept}</h2>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6">
               {emps.map(emp => {
                 const status = statusList.find(s => s.profile_id === emp.id);
                 return (
@@ -273,7 +269,7 @@ export default function EmployeesPage() {
                       <p className="text-sm font-medium text-primary-c leading-tight">{emp.full_name}</p>
                       <p className="text-xs text-muted-c mt-0.5 truncate max-w-full">{emp.job_title}</p>
                     </div>
-                    <span className="badge badge-neutral text-[11px]">{emp.login_id}</span>
+                    {isAdmin && <span className="badge badge-neutral text-[11px]">{emp.login_id}</span>}
                   </button>
                 );
               })}
